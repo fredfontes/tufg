@@ -479,7 +479,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
           <div class="mhidden" hidden><p class="lede" id="mBlurb"></p>
           <p class="lede lede2">Cruze a linha de chegada no menor tempo, desvie do tráfego e use o freio de mão para derrapar nas curvas fechadas.</p></div></div>
       </div>
-      <div class="btns mbtns"><button class="btn primary" id="bStart" type="button">Corrida rápida <small class="kh">Enter</small></button><button class="btn" id="bChamp" type="button">Campeonato <small class="kh">X</small></button><button class="btn" id="bTwo" type="button">Tela dividida <small id="mCar2">2</small></button><button class="btn" id="bTracks" type="button">Pista <small id="mTrack"></small></button><button class="btn" id="bGarage" type="button">Garagem <small id="mCar">aleatório</small></button></div>
+      <div class="btns mbtns"><button class="btn primary" id="bStart" type="button">Corrida rápida <small class="kh">Enter</small></button><button class="btn" id="bChamp" type="button">Campeonato <small class="kh">X</small></button><button class="btn" id="bTwo" type="button">Tela dividida <small id="mCar2">2</small></button><button class="btn" id="bTracks" type="button">Pista <small id="mTrack"></small></button><button class="btn" id="bGarage" type="button">Garagem <small id="mCar">aleatório</small></button><button class="btn" id="bExit" type="button" hidden>Sair</button></div>
       <div class="pcard"><h3>Jogador 1</h3>
         <div class="pk"><span>Dirigir</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
         <div class="pk"><span>Freio de mão</span><span><kbd>Espaço</kbd></span></div>
@@ -502,7 +502,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
         <div class="mkeys"><span>Sozinho: WASD ou setas</span><span><kbd>P</kbd><kbd>Esc</kbd> pausar</span><span><kbd>R</kbd> reiniciar</span><span><kbd>B</kbd> retrovisor</span><span><kbd>G</kbd> garagem <kbd>V</kbd> pista <kbd>X</kbd> campeonato</span><span>Menu: <kbd>↑</kbd><kbd>↓</kbd> navegar <kbd>←</kbd><kbd>→</kbd> opção</span></div>
       </div>
       <details class="mdet">
-        <summary>Estado do projeto · v0.89</summary>
+        <summary>Estado do projeto · v0.90</summary>
         <ul>
           <li><b>Pronto:</b> tela dividida para 2 jogadores (J1 em cima com WASD + Espaço, J2 embaixo com setas + Ctrl direito), grid de largada com 10 carros (9 pilotos de IA que desviam do tráfego, batem e ultrapassam; opção de grid reduzido com 5), posição no HUD e no resultado, campeonato de 20 etapas (5 pistas × amanhecer, dia, entardecer, noite, chuva sorteada) com pontos, progresso salvo e final no oásis do tepui, 5 pistas (litoral, centro urbano, fazenda, serra, cânion) com cenário próprio e opção de pista aleatória, horários (amanhecer, dia, entardecer com sun flare, noite), chuva (menos aderência) e opções Aleatório para pista, horário e clima, garagem com classes C/B/A/S, tráfego, colisões, pausa, resultado, melhor tempo por pista, filtro retrô, som sintetizado por carro (motor por rotação e marcha, troca de marcha, turbo, estouros, freada, derrapagem, chuva; sons personalizados por carro no vehicles.js), carros e pistas configuráveis em vehicles.js e tracks.js.</li>
           <li><b>Planejado:</b> campeonato para 2 jogadores, pontos por posição.</li>
@@ -2939,7 +2939,7 @@ class Game {
 
   bindUI() {
     const on = (id, fn) => $(id).addEventListener('click', () => { this.audio(); fn(); });
-    on('gPaint', () => this.paintNext(1)); on('bStart', () => this.go(1)); on('bTwo', () => this.go(2)); on('bGarage', () => this.openGarage()); on('bTracks', () => this.openTracks()); on('tGo', () => this.go(1)); on('tBack', () => this.closeTracks()); on('gGo', () => this.garageOk()); on('gPrev', () => this.garageMove(-1)); on('gNext', () => this.garageMove(1)); on('cGarage', () => this.openShop()); on('rGarage', () => this.openShop()); on('gBack', () => this.closeGarage());
+    on('gPaint', () => this.paintNext(1)); on('bStart', () => this.go(1)); on('bTwo', () => this.go(2)); on('bGarage', () => this.openGarage()); on('bExit', () => this.exitApp()); this.exitInit(); on('bTracks', () => this.openTracks()); on('tGo', () => this.go(1)); on('tBack', () => this.closeTracks()); on('gGo', () => this.garageOk()); on('gPrev', () => this.garageMove(-1)); on('gNext', () => this.garageMove(1)); on('cGarage', () => this.openShop()); on('rGarage', () => this.openShop()); on('gBack', () => this.closeGarage());
     on('pResume', () => this.resume()); on('pRestart', () => this.startRace(true)); on('pMenu', () => this.leave()); on('bChamp', () => this.openChamp()); on('cPlayers', () => this.champToggle()); on('cGo', () => this.startChamp()); on('cBack', () => this.closeChamp()); on('cReset', () => this.champResetAsk()); on('pHome', () => this.podiumHome()); on('pRetry', () => this.podiumRetry());
     on('rAgain', () => this.again()); on('rMenu', () => this.leave());
     for (const id of ['tRetro', 'tRetro2']) on(id, () => this.setRetro(!this.retro));
@@ -3020,7 +3020,13 @@ class Game {
     const e = $(n ? 'hCam2' : 'hCam'); if (!e) return; e.textContent = names[cam.mode]; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); clearTimeout(n ? this._cm2 : this._cm1);
     const t = setTimeout(() => e.classList.remove('show'), 1500); if (n) this._cm2 = t; else this._cm1 = t;
   }
-  menuItems() { const ids = this.state === 'paused' ? ['pResume', 'pRestart', 'pMenu', 'tRetro2', 'tRes2', 'tSound2'] : this.state === 'result' ? ['rAgain', 'rGarage', 'rMenu'] : ['bStart', 'bChamp', 'bTwo', 'bTracks', 'bGarage', 'tRetro', 'tRes', 'tSound', 'tGrid']; return ids.map($).filter(e => e && !e.hidden && !e.disabled && e.offsetParent !== null); }
+  // Botão "Sair": só no app instalado (PWA). Navegadores só deixam fechar a janela em alguns casos; se não fechar, mostra aviso.
+  exitInit() { const m = q => window.matchMedia && matchMedia(q).matches, ios = /iPad|iPhone|iPod/.test(navigator.userAgent); const b = $('bExit'); if (b) b.hidden = !((m('(display-mode: standalone)') || m('(display-mode: fullscreen)') || m('(display-mode: minimal-ui)')) && !ios); }
+  exitApp() {
+    try { window.close(); } catch (e) {}
+    setTimeout(() => { if (document.getElementById('exitNote')) return; const d = document.createElement('div'); d.id = 'exitNote'; d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#14161a;color:#eceff1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:600 18px "Chivo Mono",monospace;text-align:center;padding:24px'; d.innerHTML = '<div>Pronto. Feche o app pelo gesto ou botão do sistema.</div>'; const k = document.createElement('button'); k.className = 'btn primary'; k.type = 'button'; k.textContent = 'Voltar'; k.onclick = () => d.remove(); d.append(k); document.body.append(d); }, 400);
+  }
+  menuItems() { const ids = this.state === 'paused' ? ['pResume', 'pRestart', 'pMenu', 'tRetro2', 'tRes2', 'tSound2'] : this.state === 'result' ? ['rAgain', 'rGarage', 'rMenu'] : ['bStart', 'bChamp', 'bTwo', 'bTracks', 'bGarage', 'bExit', 'tRetro', 'tRes', 'tSound', 'tGrid']; return ids.map($).filter(e => e && !e.hidden && !e.disabled && e.offsetParent !== null); }
   menuArrows(c, e) {   // main menu: up/down move through the items; left/right switch the selected option off/on (or change track / car)
     const items = this.menuItems(), n = items.length; if (!n) return; e.preventDefault();
     let cur = items.indexOf(document.activeElement); if (cur < 0) cur = Math.min(this._mi || 0, n - 1);   // focus lost (clicked outside / page just opened): continue from the last item
