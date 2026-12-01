@@ -130,6 +130,9 @@ details b{color:var(--hazard);font-weight:600}
 .cl-S{background:var(--signal);color:#fff}
 .cl-X{background:linear-gradient(135deg,#a64dff,#ff3dcf);color:#fff}
 #cheat{position:absolute;left:50%;top:14%;transform:translateX(-50%);z-index:7;background:rgba(14,16,19,.92);border:2px solid #ff3dcf;color:#fff;font-family:var(--display);font-weight:800;font-size:clamp(18px,3vw,28px);letter-spacing:.14em;text-transform:uppercase;padding:8px 22px 6px;text-align:center;pointer-events:none;animation:cheatp .35s steps(4,end) 3}
+#cheat.bad{border-color:var(--signal)}
+#gGo.locked,#gGo.locked:hover{background:#3a3f48;color:#8a919c;border-color:#4a505b}
+.car.chip.sl{filter:grayscale(1)}
 #cheat small{display:block;font-family:var(--mono);font-size:11px;font-weight:400;letter-spacing:.18em;color:#ffb000;margin-top:3px}
 @keyframes cheatp{50%{border-color:#ffb000}}
 .car .best{grid-column:1/3;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -502,7 +505,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
         <div class="mkeys"><span>Sozinho: WASD ou setas</span><span><kbd>P</kbd><kbd>Esc</kbd> pausar</span><span><kbd>R</kbd> reiniciar</span><span><kbd>B</kbd> retrovisor</span><span><kbd>G</kbd> garagem <kbd>V</kbd> pista <kbd>X</kbd> campeonato</span><span>Menu: <kbd>↑</kbd><kbd>↓</kbd> navegar <kbd>←</kbd><kbd>→</kbd> opção</span></div>
       </div>
       <details class="mdet">
-        <summary>Estado do projeto · v0.90</summary>
+        <summary>Estado do projeto · v0.91</summary>
         <ul>
           <li><b>Pronto:</b> tela dividida para 2 jogadores (J1 em cima com WASD + Espaço, J2 embaixo com setas + Ctrl direito), grid de largada com 10 carros (9 pilotos de IA que desviam do tráfego, batem e ultrapassam; opção de grid reduzido com 5), posição no HUD e no resultado, campeonato de 20 etapas (5 pistas × amanhecer, dia, entardecer, noite, chuva sorteada) com pontos, progresso salvo e final no oásis do tepui, 5 pistas (litoral, centro urbano, fazenda, serra, cânion) com cenário próprio e opção de pista aleatória, horários (amanhecer, dia, entardecer com sun flare, noite), chuva (menos aderência) e opções Aleatório para pista, horário e clima, garagem com classes C/B/A/S, tráfego, colisões, pausa, resultado, melhor tempo por pista, filtro retrô, som sintetizado por carro (motor por rotação e marcha, troca de marcha, turbo, estouros, freada, derrapagem, chuva; sons personalizados por carro no vehicles.js), carros e pistas configuráveis em vehicles.js e tracks.js.</li>
           <li><b>Planejado:</b> campeonato para 2 jogadores, pontos por posição.</li>
@@ -686,7 +689,7 @@ Config.champ = Object.assign({ times: ['amanhecer', 'dia', 'entardecer', 'noite'
   startClass: 'C', startCash: 0, repeat: 0.3,   // starts owning only this class; replaying a stage already passed pays this fraction
   prizes: [16000, 12000, 9000, 3500, 2800, 2200, 1800, 1400, 1100, 800, 500, 300], botIncome: 1.3,   // cash by finishing position (the last value repeats)
   prices: { C: 0, B: 20000, A: 55000, S: 100000 },
-  unlocks: { 1: 'all' } }, TR.championship || {});   // secret cars given by the final standing: place -> 'all' (every secret class X car, including ones added later) or a list of car ids, e.g. { 1: 'all', 2: ['quadrado'], 3: ['firma'] }
+  unlocks: { 1: 'all' }, sPlace: 3 }, TR.championship || {});   // sPlace: class S cars are locked in the free garage until a championship ends at this place or better (0 = never locked)   // secret cars given by the final standing: place -> 'all' (every secret class X car, including ones added later) or a list of car ids, e.g. { 1: 'all', 2: ['quadrado'], 3: ['firma'] }
 Config.champRounds = function () {   // championship = every track x every time of day (5 x 4 = 20 rounds); per track, round 1 is the original layout and the next ones are its variants; the finale comes after
   const C = Config.champ, ids = (C.tracks || Config.champTracks).filter(i => Config.tracks[i]), out = []; ids.forEach(id => { const vs = [id].concat(Config.trackOrder.filter(v => Config.tracks[v].variantOf === id)); let j = 0; C.times.forEach(tm => { if (Config.times[tm]) out.push({ track: vs[j++ % vs.length], time: tm }); }); }); return out;
 };
@@ -2347,9 +2350,9 @@ class Game {
     // random track / time / weather: the world behind the first menu is already a drawn one (and the first race starts on it, with no reload)
     this._bgPick = this.trackSel === 'random'; if (this._bgPick && Config.baseOrder.length) this.trackDef = Config.tracks[Config.baseOrder[Math.floor(Math.random() * Config.baseOrder.length)]];
     this.atm = this.pickAtm(this.trackDef, true); this.theme = this.atm;
-    this.sel = hid || this.load('car', 'random'); if (this.sel !== 'random' && !this.carOk(this.sel)) this.sel = 'random';   // 'random' or a car id
+    this.sel = hid || this.load('car', 'random'); if (this.sel !== 'random' && (!this.carOk(this.sel) || (!hid && this.sShut(this.sel)))) this.sel = 'random';   // 'random' or a car id
     this.carId = this.sel === 'random' ? this.pickRandom() : this.sel; this.carSpec = Config.cars[this.carId]; this.warns = new Set(); this.sfx.onWarn = this.sfx2.onWarn = (u, e) => this.warn(u, e); this.sfx.setVoice(this.carSpec.sound);
-    this.sel2 = this.load('car2', 'random'); if (this.sel2 !== 'random' && !this.carOk(this.sel2)) this.sel2 = 'random';   // player 2 garage pick
+    this.sel2 = this.load('car2', 'random'); if (this.sel2 !== 'random' && (!this.carOk(this.sel2) || this.sShut(this.sel2))) this.sel2 = 'random';   // player 2 garage pick
     this.carId2 = this.sel2 === 'random' ? this.pickRandom2() : this.sel2; this.carSpec2 = Config.cars[this.carId2]; this.sfx2.setVoice(this.carSpec2.sound);
     this.track = new Track(this.trackDef); this.sim = new CarSim(this.carSpec); this.sim2 = new CarSim(this.carSpec2); this.cache = {};
     this.best = parseFloat(this.load(this.bestKey(), '')) || null;
@@ -2419,6 +2422,9 @@ class Game {
     return m;
   }
   // ---- secret content & cheat codes ----
+  sShut(id) { const c = Config.cars[id], n = Config.champ.sPlace; return !!c && !!n && c.rating.letter === 'S' && this.load('sOpen', '') !== '1'; }   // class S car still locked (finish the championship in sPlace or better)
+  sLock(id) { return this.gmode !== 'shop' && this.sShut(id); }   // locked in the free garage (the championship shop still sells it)
+  lockMsg() { const el = $('cheat'); el.textContent = 'Carro bloqueado'; const s2 = document.createElement('small'); s2.textContent = 'Termine o campeonato em pelo menos ' + Config.champ.sPlace + 'º lugar'; el.appendChild(s2); el.classList.add('bad'); el.hidden = false; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; clearTimeout(this._cmt); this._cmt = setTimeout(() => { el.hidden = true; el.classList.remove('bad'); }, 3200); this.audio(); this.sfx.beep(200, 0.18); }
   secretCar(id) { const c = Config.cars[id]; return !!c && c.rating.letter === 'X'; }
   carOk(id) { return !!Config.cars[id] && (!this.secretCar(id) || this.unlocked.has('car:' + id)); }
   raceIds() { return Object.keys(Config.cars).filter(i => !this.secretCar(i)); }   // random picks, rivals and the AI grid never use secret (class X) cars
@@ -2452,7 +2458,7 @@ class Game {
   }
   cheatTrack(id) { this.unlockId(id); this.cheatMsg('Código aceito', (Config.tracks[id].name || id) + ' liberada'); this.buildTracks(); this.selectTrack(id); }
   cheatWeather(id) { const on = this.wxSel !== id; this.cheatMsg('Código aceito', Config.weathers[id].label + (on ? ' ligada' : ' desligada')); this.setOpt('wx', on ? id : 'limpo'); if (this.state === 'tracks') this.buildOpts(); }
-  pickRandom2() { const ids = this.raceIds(); return ids[Math.floor(Math.random() * ids.length)]; }
+  pickRandom2() { const ids = this.raceIds().filter(i => !this.sShut(i)); return ids[Math.floor(Math.random() * ids.length)]; }
   useCar2(id) {
     if (!Config.cars[id]) return; this.carId2 = id; this.carSpec2 = Config.cars[id]; this.sim2 = new CarSim(this.carSpec2); this.sfx2.setVoice(this.carSpec2.sound);
     if (this.scene) { if (this.carModel2) this.scene.remove(this.carModel2.root); this.carModel2 = this.model2(id); this.scene.add(this.carModel2.root); this.carModel2.root.visible = this.isSplit(); }
@@ -2513,7 +2519,7 @@ class Game {
     this._warmMs = Math.round(performance.now() - t0);
   }
   // ---- garage ----
-  pickRandom() { const ids = this.raceIds(), pool = ids.length > 1 ? ids.filter(i => i !== this.carId) : ids; return pool[Math.floor(Math.random() * pool.length)]; }
+  pickRandom() { const ids = this.raceIds().filter(i => !this.sShut(i)), pool = ids.length > 1 ? ids.filter(i => i !== this.carId) : ids; return pool[Math.floor(Math.random() * pool.length)]; }
   useCar(id) {
     if (!Config.cars[id]) return; this.carId = id; this.carSpec = Config.cars[id]; this.sim = new CarSim(this.carSpec); this.sfx.setVoice(this.carSpec.sound);
     if (this.scene) {
@@ -2536,13 +2542,14 @@ class Game {
       const c = Config.cars[id], b = document.createElement('button'); b.type = 'button'; b.className = 'car chip'; b.dataset.id = id; b.setAttribute('role', 'radio');
       if (c) { const cl = document.createElement('span'); cl.className = 'cl cl-' + c.rating.letter; cl.textContent = c.rating.letter; b.appendChild(cl); }
       b.append(c ? (c.name || id) : 'Aleatório');
+      if (!shop && this.sLock(id)) { const tg = document.createElement('span'); tg.className = 'tg'; tg.textContent = 'BLOQ.'; b.appendChild(tg); b.classList.add('lock', 'sl'); }
       if (shop) { const tg = document.createElement('span'), own = this.shopP().owned.includes(id); tg.className = 'tg' + (own ? ' own' : ''); tg.textContent = own ? '✓' : this.money(this.price(id)); b.appendChild(tg); if (!own) b.classList.add('lock'); }
       b.addEventListener('click', () => { this.audio(); this.gdir = this.gIds().indexOf(id) >= this.gIds().indexOf(this.curSel()) ? 1 : -1; this.selectCar(id); });
       list.appendChild(b);
     }
     this.markSel();
   }
-  curSel() { return this.gmode === 'shop' ? this.shopSel : this.gp === 2 ? this.sel2 : this.sel; }
+  curSel() { return this.gmode === 'shop' ? this.shopSel : this.gpeek ? this.gpeek : this.gp === 2 ? this.sel2 : this.sel; }
   markSel() {
     const cur = this.curSel(), lab = c => c === 'random' ? 'aleatório' : (Config.cars[c].name || c) + ' · ' + Config.cars[c].rating.letter;
     for (const b of $('gList').children) { const on = b.dataset.id === cur; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
@@ -2561,6 +2568,7 @@ class Game {
       box.append(left, bars);
     }
     const go = $('gGo'); $('gCash').hidden = !shop; $('gPl').style.display = shop && !(this.champ && this.champ.two) ? 'none' : '';
+    go.classList.remove('locked'); if (!shop && this.sLock(id)) { st.className = 'gst bad'; st.textContent = 'BLOQUEADO · termine o campeonato em ' + Config.champ.sPlace + 'º lugar ou melhor'; this.setBtn('gGo', 'Bloqueado', ''); go.classList.add('locked'); go.disabled = false; return; }
     if (!shop) { st.textContent = ''; this.setBtn('gGo', 'Correr', 'Enter'); go.disabled = false; return; }
     $('gCash').textContent = this.money(C.cash);
     if (C.owned.includes(id)) { const used = C.car === id; st.className = 'gst own'; st.textContent = used ? 'EM USO' : 'NA GARAGEM'; this.setBtn('gGo', used ? 'Voltar ao campeonato' : 'Usar este carro', 'Enter'); go.disabled = false; }
@@ -2568,17 +2576,18 @@ class Game {
   }
   selectCar(id) {
     if (this.gmode === 'shop') { this.shopSel = id; this.markSel(); this.gp === 2 ? this.useCar2(id) : this.useCar(id); }
-    else { if (this.gp === 2) { this.sel2 = id; this.save('car2', id); } else { this.sel = id; this.save('car', id); } this.markSel(); this._gt = 0;
+    else if (this.sLock(id)) { this.gpeek = id; this.markSel(); this._gt = 0; this.gp === 2 ? this.useCar2(id) : this.useCar(id); }   // locked class S: look only, the pick stays
+    else { this.gpeek = null; if (this.gp === 2) { this.sel2 = id; this.save('car2', id); } else { this.sel = id; this.save('car', id); } this.markSel(); this._gt = 0;
       this.gp === 2 ? this.useCar2(id === 'random' ? this.pickRandom2() : id) : this.useCar(id === 'random' ? this.pickRandom() : id); }
     const b = document.querySelector('#gList .car[aria-checked="true"]'); if (b && this.state === 'garage') { b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   }
   garagePlayer(d) {   // garage: up / down switch between player 1 and player 2 (left / right change the car); not in the championship shop or touch mode
-    if ((this.gmode === 'shop' && !this.champ.two) || this.touchMode) return; const n = d < 0 ? 1 : 2; if (n === this.gp) return; this.gp = n; if (this.gmode === 'shop') { this.shopSel = this.shopP().car; this.buildGarage(); } this.markSel(); const c = this.curSel();
+    if ((this.gmode === 'shop' && !this.champ.two) || this.touchMode) return; const n = d < 0 ? 1 : 2; if (n === this.gp) return; this.gp = n; this.gpeek = null; if (this.gmode === 'shop') { this.shopSel = this.shopP().car; this.buildGarage(); } this.markSel(); const c = this.curSel();
     this.gp === 2 ? this.useCar2(c === 'random' ? this.pickRandom2() : c) : this.useCar(c === 'random' ? this.pickRandom() : c);
   }
   garageMove(d) { const ids = this.gIds(), i = ids.indexOf(this.curSel()); this.gdir = d < 0 ? -1 : 1; this.selectCar(ids[(i + d + ids.length) % ids.length]); }
   garageOk() {   // Enter / main button: race (normal garage) or buy / use (championship garage)
-    if (this.gmode !== 'shop') { this.go(1); return; }
+    if (this.gmode !== 'shop') { if (this.sLock(this.curSel())) { this.lockMsg(); return; } this.go(1); return; }
     const C = this.shopP(), id = this.shopSel, two = this.gp === 2;
     if (!C.owned.includes(id)) {
       const p = this.price(id); if (C.cash < p) { this.sfx.beep(200, 0.18); return; }
@@ -2587,13 +2596,13 @@ class Game {
     if (C.car === id) { this.closeGarage(); return; }
     C.car = id; if (two) { this.sel2 = id; this.save('car2', id); } else { this.sel = id; this.save('car', id); } this.champSave(); this.buildGarage(); this.sfx.beep(990, 0.2);
   }
-  openGarage() { this.gmode = 'pick'; this.gp = 1; this.$eyebrow(); this.buildGarage(); this._gt = 0; this.state = 'garage'; this.show('garage'); }
+  openGarage() { this.gpeek = null; this.gmode = 'pick'; this.gp = 1; this.$eyebrow(); this.buildGarage(); this._gt = 0; this.state = 'garage'; this.show('garage'); }
   shopP() { return this.champP(this.champ && this.champ.two && this.gp === 2 ? 1 : 0); }   // the player whose garage is open in the championship shop
   openShop() {   // championship garage: only owned cars can be used, the others can be bought with prize money (two players: J1 / J2 buttons)
     this.mode = 'champ'; this.gmode = 'shop'; this.gp = 1; this.shopSel = this.champ.car; this.useCar(this.champ.car); if (this.champ.two) this.useCar2(this.champ.p2.car); this.$eyebrow(); this.buildGarage(); this.state = 'garage'; this.show('garage'); this.silence(); this.gdir = 1;
   }
   $eyebrow() { const e = $('gEye'), shop = this.gmode === 'shop', h = document.createElement('span'); h.className = 'kh'; e.textContent = ''; h.append(' · ' + (shop && !(this.champ && this.champ.two) ? '' : '↑↓ jogador · '), ...['←', '→'].map(k => { const x = document.createElement('kbd'); x.textContent = k; return x; })); e.append(shop ? 'Garagem do campeonato · classe ' + Config.champ.startClass + ' liberada' : 'Escolha seu carro', h); }
-  closeGarage() { this.endSlide(null); if (this.gmode === 'shop') { this.gmode = 'pick'; this.openChamp(); return; } this.state = 'menu'; this.show('menu'); }
+  closeGarage() { this.gpeek = null; this.endSlide(null); if (this.gmode === 'shop') { this.gmode = 'pick'; this.openChamp(); return; } this.state = 'menu'; this.show('menu'); }
   // ---- carousel: the old car slides out sideways while the next one slides in ----
   endSlide(keep) { const o = this._out; if (o && o.m !== keep && this.scene) this.scene.remove(o.m.root); this._out = null; this._in = null; }
   slide(dt) {
@@ -2789,7 +2798,8 @@ class Game {
       + f('30,24 12,36 36,58', '#dde1e8') + f('130,24 148,36 124,58', '#c6ccd6') + f('30,20 42,38 80,112 38,66', '#f4f6f9') + f('130,20 118,38 80,112 122,66', '#d3d8e0') + f('42,38 118,38 80,112', '#e8ecf1') + f('30,20 130,20 118,38 42,38', '#ffffff')
       + f('72,108 88,108 93,138 67,138', '#dfe3ea') + f('50,138 110,138 122,158 38,158', '#f8f9fb') + f('38,158 122,158 122,165 38,165', '#c3c9d3') + '</g><path d="M80 38V112M42 38L80 112M118 38L80 112" stroke="#aeb6c2" stroke-width=".7" fill="none"/></svg>';
   }
-  champUnlocks(place) {   // championship reward: secret cars by final place (Config.champ.unlocks); returns the names newly unlocked
+  champUnlocks(place) {   // championship reward: secret cars by final place (Config.champ.unlocks); returns the names newly unlocked; also opens class S in the free garage
+    if (Config.champ.sPlace && place <= Config.champ.sPlace && this.load('sOpen', '') !== '1') { this.save('sOpen', '1'); this._sNew = true; }
     const u = (Config.champ.unlocks || {})[place]; if (!u) return []; const ids = u === 'all' ? Object.keys(Config.cars) : [].concat(u), fresh = [];
     for (const id of ids) if (this.secretCar(id) && !this.unlocked.has('car:' + id)) { this.unlockId(id); fresh.push(Config.cars[id].name || id); }
     return fresh;
@@ -2797,7 +2807,7 @@ class Game {
   openPodium(place, pts, who) {
     const el = $('podium'); if (!el) return; this.podiumOn = true; const fresh = this.champUnlocks(place);
     $('pTitle').textContent = place > 3 ? 'Campeonato concluído · ' + place + 'º lugar' : ['Campeão!', 'Vice-campeão', 'Terceiro lugar'][place - 1]; $('pTrophy').innerHTML = place > 3 ? this.origamiSvg() : this.trophySvg(place); $('pTrophy').hidden = false; $('pOrigami').innerHTML = place > 3 ? '' : this.origamiSvg();
-    $('pSub').textContent = (who || '') + pts + ' pontos · ' + place + 'º lugar entre ' + (this.champ.rivals.length + (this.champ.two ? 2 : 1)) + ' pilotos' + (fresh.length ? ' · Carro' + (fresh.length > 1 ? 's' : '') + ' secreto' + (fresh.length > 1 ? 's' : '') + ' liberado' + (fresh.length > 1 ? 's' : '') + ': ' + fresh.join(', ') : ''); el.hidden = false;
+    $('pSub').textContent = (who || '') + pts + ' pontos · ' + place + 'º lugar entre ' + (this.champ.rivals.length + (this.champ.two ? 2 : 1)) + ' pilotos' + (fresh.length ? ' · Carro' + (fresh.length > 1 ? 's' : '') + ' secreto' + (fresh.length > 1 ? 's' : '') + ' liberado' + (fresh.length > 1 ? 's' : '') + ': ' + fresh.join(', ') : '') + (this._sNew ? ' · Classe S liberada na garagem' : ''); this._sNew = false; el.hidden = false;
     const cv = $('fw'); if (place > 3) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cancelAnimationFrame(this._fwr); setTimeout(() => { const b = $('pRetry'); if (b && !el.hidden) b.focus({ preventScroll: true }); }, 300); return; }
     const c = cv.getContext('2d'), W = cv.width = el.clientWidth || innerWidth, H = cv.height = el.clientHeight || innerHeight, pal = [['#ffd54a', '#fff2a8', '#ff9a1f', '#ffffff'], ['#e8edf4', '#9fb4d0', '#ffffff', '#6fa8ff'], ['#ffb27a', '#e07a2e', '#ffd9b0', '#ff6a3d']][place - 1], rk = [], ps = [];
     let t0 = performance.now(), last = t0, nextL = 0; cancelAnimationFrame(this._fwr);
