@@ -2,7 +2,7 @@
 
 ## Pendentes
 - Botão "Baixar tudo para jogar offline" (~350 MB) usando a mensagem `precache` do service worker (oferecido, não confirmado).
-- Definir carros secretos para 2º lugar no campeonato (`Config.champ.unlocks`); o 3º libera a classe S (v0.91).
+- Recompensas do campeonato definidas (v0.92): 1º todos os secretos, 2º `quadrado`, 3º só a classe S.
 - Versão completa do amanhecer→dia do Oásis (janelas etc.); hoje é a versão simples.
 - Atualizar o artifact de teste para a versão mais recente.
 - Verificar em dispositivo real: instalação/offline do PWA, música de abertura no Brave mobile, piloto .glb real, mp3 reais.
