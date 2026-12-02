@@ -27,3 +27,6 @@ Mensagem do commit no estilo: "<resumo> (v0.NN)".
 
 ## Branches existentes
 `main` (atual), `0.16`, `0.35`, `0.64`, `0.71`, `0.72` (backups de versão), `v0.71` e `pwa-offline` (a excluir).
+
+## Quem publica (regra do usuário, v0.92+)
+Para economizar tokens, o passo de subir no GitHub (branch de backup, commit e push na `main`) é feito por um subagente com `model: haiku`, com o passo a passo e a mensagem de commit prontos no briefing. Editar código, testar e atualizar docs continua no modelo principal; depois conferir `git status -sb` e `git log origin/main`.
