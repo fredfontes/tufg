@@ -1,6 +1,7 @@
 # Roadmap e pendências
 
 ## Pendentes
+- Poças (v0.93): validar em dispositivo real (custo da passada espelhada, `Config.puddles.mirrorScale`), intensidade do reflexo/bokeh e do splash; avaliar poças também em neve/molhado leve.
 - Botão "Baixar tudo para jogar offline" (~350 MB) usando a mensagem `precache` do service worker (oferecido, não confirmado).
 - Recompensas do campeonato definidas (v0.92): 1º todos os secretos, 2º `quadrado`, 3º só a classe S.
 - Versão completa do amanhecer→dia do Oásis (janelas etc.); hoje é a versão simples.

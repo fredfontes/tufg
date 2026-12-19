@@ -21,6 +21,9 @@ Cada uma tem 3 variações de traçado `_b`, `_c`, `_d` (`variantOf`, fora da se
 ## Relevo (v0.75)
 `elev: [[metros, altura], ...]` em tracks.js; altura suavizada entre pontos, menor altura vira o chão. Inclinação realista até ~8–12%; estilo arcade exagerado 25–30%; começo e fim planos. Variantes não herdam `elev`. Ao lado da pista o chão é plano até `Track.flatW` (`wall + 16` m, ou mais se houver estradas paralelas/atalhos) e depois cai em encosta até o chão base. Têm relevo: urbana, fazenda, cânion e serra (e todas as variantes); `litoral*` e `oasis` seguem planas (água / palmeiras e bambu ainda não acompanham a altura). A serra está em modo "toboga" exagerado (0 → 70 m, ~30% nos trechos mais íngremes; a v0.76 tinha 34 m e ~12%, na branch `0.76`). Valores sugeridos para pistas normais: até ~8–12%. A gravidade da ladeira está em `CarSim.step` (fator 1,1). Ainda não cobre canopy (palmeiras/bambu do Oásis) nem a água do litoral.
 
+## Poças na chuva (v0.93)
+Só com chuva: `Config.puddles` em `index.html` (`count`, tamanhos `w`/`l` em metros, `reflect`, `gain`, `sheen` = reflexo do asfalto, `mirrorScale`, `on:false` desliga tudo). As poças ficam em posições fixas por pista (semente de `tracks.js`), no trecho principal; o reflexo vem de uma passada espelhada da cena (`Puddles.reflect`), e o grid reduzido a desliga. Splash das rodas e gotas/bokeh na lente acontecem ao cruzar uma poça.
+
 ## Horário e clima
 Horários: amanhecer, dia, entardecer (sun flare), noite. Climas: limpo, chuva, neve (secreto). Pista/horário/clima aleatórios por padrão na primeira visita e quando marcados "aleatório" (o cenário atrás do menu já é sorteado e usado na 1ª corrida). `times` pode ser sobrescrito campo a campo em tracks.js. O Oásis tem `sunrise`: começa no amanhecer e vira dia durante a corrida.
 

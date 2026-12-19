@@ -40,6 +40,8 @@ body{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px
 #app{position:fixed;inset:0;background:#000;user-select:none;-webkit-user-select:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 #gl.pixel{image-rendering:pixelated;image-rendering:crisp-edges}
+#lens{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#lens.pixel{image-rendering:pixelated;image-rendering:crisp-edges}
 #scan{position:absolute;inset:0;pointer-events:none;
   background:repeating-linear-gradient(to bottom,rgba(0,0,0,.0) 0,rgba(0,0,0,.0) 2px,rgba(0,0,0,.16) 3px,rgba(0,0,0,.0) 4px),
   radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.45) 100%);mix-blend-mode:multiply}
@@ -402,6 +404,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
 
 <div id="app">
   <canvas id="gl"></canvas>
+  <canvas id="lens"></canvas>
   <div id="scan" hidden></div>
   <div id="hitflash"></div>
   <div class="mir" id="mir1" hidden></div><div class="mir" id="mir2" hidden></div>
@@ -505,7 +508,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
         <div class="mkeys"><span>Sozinho: WASD ou setas</span><span><kbd>P</kbd><kbd>Esc</kbd> pausar</span><span><kbd>R</kbd> reiniciar</span><span><kbd>B</kbd> retrovisor</span><span><kbd>G</kbd> garagem <kbd>V</kbd> pista <kbd>X</kbd> campeonato</span><span>Menu: <kbd>↑</kbd><kbd>↓</kbd> navegar <kbd>←</kbd><kbd>→</kbd> opção</span></div>
       </div>
       <details class="mdet">
-        <summary>Estado do projeto · v0.92</summary>
+        <summary>Estado do projeto · v0.93</summary>
         <ul>
           <li><b>Pronto:</b> tela dividida para 2 jogadores (J1 em cima com WASD + Espaço, J2 embaixo com setas + Ctrl direito), grid de largada com 10 carros (9 pilotos de IA que desviam do tráfego, batem e ultrapassam; opção de grid reduzido com 5), posição no HUD e no resultado, campeonato de 20 etapas (5 pistas × amanhecer, dia, entardecer, noite, chuva sorteada) com pontos, progresso salvo e final no oásis do tepui, 5 pistas (litoral, centro urbano, fazenda, serra, cânion) com cenário próprio e opção de pista aleatória, horários (amanhecer, dia, entardecer com sun flare, noite), chuva (menos aderência) e opções Aleatório para pista, horário e clima, garagem com classes C/B/A/S, tráfego, colisões, pausa, resultado, melhor tempo por pista, filtro retrô, som sintetizado por carro (motor por rotação e marcha, troca de marcha, turbo, estouros, freada, derrapagem, chuva; sons personalizados por carro no vehicles.js), carros e pistas configuráveis em vehicles.js e tracks.js.</li>
           <li><b>Planejado:</b> campeonato para 2 jogadores, pontos por posição.</li>
@@ -738,6 +741,8 @@ Config.baseOrder = Config.trackOrder.slice();
 Config.champTracks = Config.trackOrder.filter(id => !Config.tracks[id].variantOf);   // championship stays on the original tracks   // tracks of the championship / random pick (secret tracks unlocked by cheat codes are appended to trackOrder only)
 for (const c of Object.values(Config.cars)) c.rating = rateCar(c);
 // Starting grid (single player): the player plus AI drivers. Defaults here; edit the `grid` block in vehicles.js.
+/* Rain puddles (v0.93): count per track, size ranges (m), reflection strength of the puddles, share of that reflection on the wet asphalt, brightness gain of the mirrored image (rainy nights are dark), and the resolution of the mirror pass (0.5 = half). on:false turns the whole thing off. */
+Config.puddles = { on: true, count: 12, w: [1.6, 3.2], l: [4, 9], reflect: 0.85, gain: 2.2, sheen: 0.35, mirrorScale: 0.5 };
 Config.grid = Object.assign({ cars: 10, reduced: 5, rowGap: 18, laneOffset: 2.6, playerSlot: null, balance: 0.6, champBalance: 0.3, bossSkill: 0.05, skill: [0.9, 1.0], rubber: 0.05, trafficScale: 0.6,
   names: [], colors: [0xc43b2b, 0x2f6fd6, 0xe9ecef, 0x23262b, 0x2e8b57, 0x7a4aa8] }, V.grid || {});
 
@@ -1287,9 +1292,11 @@ class World {
     if (track.def.sunrise) theme = Object.assign({}, theme);   // this atmosphere is animated: work on a copy
     this.scene = scene; this.track = track; this.theme = theme; this.sc = sc || {}; this.group = new THREE.Group(); scene.add(this.group); this.tex = []; this.t = 0; this.waterTex = null;
     texScope = this.tex; try { this.build(); } finally { texScope = null; }
+    this.puddles = theme.rain && Config.puddles && Config.puddles.on ? new Puddles(this) : null;   // rain: puddles with reflection, spray and lens drops
     this.initLapse();
   }
   dispose() {
+    if (this.puddles) { this.puddles.dispose(); this.puddles = null; }
     this.scene.remove(this.group);
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); if (o.isInstancedMesh && o.dispose) o.dispose(); });
     for (const t of this.tex) { t.dispose(); const i = texList.indexOf(t); if (i >= 0) texList.splice(i, 1); }
@@ -1706,7 +1713,7 @@ class World {
     if (this.stars) { this.stars.material.opacity = th.stars; this.stars.visible = th.stars > 0.01 && !this.skybox; }
     if (this.skyTex && this.sky.visible) { const c = this.skyTex.image.getContext('2d'), w = this.skyTex.image.width, h = this.skyTex.image.height, g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, mc('skyTop')); g.addColorStop(0.3, mc('skyMid')); g.addColorStop(0.5, mc('horizon')); g.addColorStop(1, mc('horizon')); c.fillStyle = g; c.fillRect(0, 0, w, h); this.skyTex.needsUpdate = true; }
   }
-  update(dt) { this.t += dt; if (this.crowd) this.animCrowd(dt); if (this.waterTex) { this.waterTex.offset.x = this.t * 0.01; this.waterTex.offset.y = this.t * 0.02; } }
+  update(dt) { this.t += dt; if (this.puddles) this.puddles.update(dt); if (this.crowd) this.animCrowd(dt); if (this.waterTex) { this.waterTex.offset.x = this.t * 0.01; this.waterTex.offset.y = this.t * 0.02; } }
   rainUpdate(dt, cam, vx, vz, adv = true) {
     if (!this.rain) return; if (adv) this.rt += dt * (this.snow ? 3.2 : 26); const BX = 46, BY = 20, c = cam.position, rb = this.track.hasElev ? Math.max(0, c.y - 2.5) : 0, n = this.rainN, b = this.rb, o = this.rpos, mod = (a, m) => ((a % m) + m) % m;
     for (let i = 0; i < n; i++) {
@@ -2020,6 +2027,144 @@ class FX {
     this.prev[wi] = on ? [x, z] : null;
   }
   clearSkids() { this.sp.fill(0); this.skid.geometry.attributes.position.needsUpdate = true; this.prev = [null, null, null, null]; }
+}
+
+/* ============================ Rain puddles (v0.93) ============================
+   Only in rain races. Puddles are flat decals on the road with a real-time reflection: the scene is drawn mirrored about the road
+   (a second pass into a small render target, per view) and sampled inside the puddle. The wet asphalt gets a weak, smeared version of the same reflection.
+   Cars spray water sideways when a wheel crosses a puddle, and when the camera crosses one, translucent drops and bokeh discs run on the lens (#lens canvas). */
+class Puddles {
+  constructor(world) {
+    const T = world.track, C = Config.puddles, G = this.group = new THREE.Group(); this.world = world; this.T = T; this.list = []; this.rt = [null, null]; this.lens = [{ drops: [], bok: [], t: 0 }, { drops: [], bok: [], t: 0 }]; this.t = 0; this.cool = [0, 0];
+    world.group.add(G);
+    const vs = `varying vec2 vUv;varying vec3 vW;varying float vSeed;varying float vDep;
+#include <fog_pars_vertex>
+void main(){vUv=uv;vec4 wp=modelMatrix*vec4(position,1.);vW=wp.xyz;vSeed=fract(sin(dot(modelMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453)*10.;vec4 mvPosition=viewMatrix*wp;vDep=-mvPosition.z;gl_Position=projectionMatrix*mvPosition;
+#include <fog_vertex>
+}`;
+    const noise = `float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}`;
+    const head = `uniform sampler2D tR;uniform vec4 vp;uniform float time,strength,gain;uniform vec3 camPos;varying vec2 vUv;varying vec3 vW;varying float vSeed;varying float vDep;
+#include <fog_pars_fragment>
+` + noise;
+    const fpud = head + `void main(){
+ vec2 c=(vUv-.5)*2.;float d=length(c);
+ float e=vn(vUv*vec2(4.,6.)+vSeed*1.7)*.6+vn(vUv*vec2(9.,13.)+vSeed*.5)*.4;
+ float m=smoothstep(1.,.68,d+(e-.5)*.7);if(m<.02)discard;
+ vec2 p=vW.xz*1.6,cell=floor(p),f=fract(p)-.5;
+ float rs=h21(cell+vSeed);vec2 off=(vec2(h21(cell*1.3+1.7),h21(cell*2.1+3.1))-.5)*.4;
+ float t=fract(time*.8+rs);vec2 dv=f-off;float dist=length(dv);
+ float ring=smoothstep(.06,0.,abs(dist-t*.45))*(1.-t);
+ vec2 rip=normalize(dv+1e-4)*ring*.02;
+ vec2 wob=(vec2(vn(vW.xz*2.+time*.4),vn(vW.xz*2.+9.-time*.35))-.5)*.006;
+ vec2 suv=clamp((gl_FragCoord.xy-vp.xy)/vp.zw+rip+wob,.002,.998);
+ vec3 refl=texture2D(tR,suv).rgb;
+ vec3 V=normalize(camPos-vW);float fres=mix(.6,1.,pow(1.-clamp(V.y,0.,1.),2.));
+ vec3 col=mix(vec3(.02,.025,.04),refl*gain+vec3(.02,.03,.05),clamp(fres*1.1,0.,1.)*strength);
+ col+=vec3(.5,.6,.8)*ring*.5*strength;
+ gl_FragColor=vec4(col,m*(.9+.08*strength));
+#include <fog_fragment>
+}`;
+    const fshe = head + `uniform float k;void main(){
+ vec2 suv=(gl_FragCoord.xy-vp.xy)/vp.zw;float nz=vn(vW.xz*vec2(2.,.5));vec3 acc=vec3(0.);
+ for(int i=0;i<9;i++){float o=(float(i)-4.)*.011*(.4+nz);acc+=texture2D(tR,clamp(suv+vec2((nz-.5)*.006,o),.002,.998)).rgb;}
+ acc/=9.;
+ vec3 V=normalize(camPos-vW);float fres=mix(.3,.9,pow(1.-clamp(V.y,0.,1.),2.));
+ vec3 col=acc*fres*strength*(.55+.45*nz)*k*gain;
+#ifdef USE_FOG
+ #ifdef FOG_EXP2
+ float ff=1.-exp(-fogDensity*fogDensity*vDep*vDep);
+ #else
+ float ff=smoothstep(fogNear,fogFar,vDep);
+ #endif
+ col*=1.-ff;
+#endif
+ gl_FragColor=vec4(col,1.);
+}`;
+    const U = extra => THREE.UniformsUtils.merge([THREE.UniformsLib.fog, Object.assign({ tR: { value: null }, vp: { value: new THREE.Vector4(0, 0, 1, 1) }, time: { value: 0 }, strength: { value: C.reflect }, gain: { value: C.gain }, camPos: { value: new THREE.Vector3() } }, extra || {})]);
+    this.mPud = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fpud, uniforms: U(), fog: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.mShe = new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fshe, uniforms: U({ k: { value: C.sheen } }), fog: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    // wet asphalt: a faint additive layer over the main road
+    const she = new THREE.Mesh(band(T, T.half, -T.half, 0.012, 0.012, { vs: 8 }), this.mShe); she.renderOrder = 3; she.frustumCulled = false; G.add(she);
+    // the puddles: fixed per track (same seed), only on the main road, never in tunnels
+    const R = rng(((T.def.seed || 1) * 7919 + 31) >>> 0), geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lo = (T.def.startS || 0) + 70, hi = (T.finishS || T.length) - 50, n = C.count, o = {};
+    for (let i = 0; i < n; i++) {
+      const s = lo + (hi - lo) * (i + 0.15 + R() * 0.7) / n, w = lerp(C.w[0], C.w[1], R()), l = lerp(C.l[0], C.l[1], R()), lat = (R() * 2 - 1) * Math.max(0, T.half - w * 0.5 - 0.4); if (world.inTunnel(s)) continue;
+      T.at(s, o); const m = new THREE.Mesh(geo, this.mPud); m.renderOrder = 4; m.frustumCulled = false; m.rotation.order = 'YXZ'; m.rotation.y = o.h; m.rotation.x = -Math.atan(T.slopeAt(s)); m.scale.set(w, 1, l);
+      const x = o.x + o.lx * lat, z = o.z + o.lz * lat, y = o.y + 0.02; m.position.set(x, y, z); G.add(m); this.list.push({ s, x, z, y, h: o.h, w, l, sh: Math.sin(o.h), ch: Math.cos(o.h) });
+    }
+    // spray: small translucent droplets thrown sideways from the wheels
+    const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(16, 16, 14, 0, Math.PI * 2); g.fill(); this.dropT = new THREE.CanvasTexture(c);
+    const N = this.SN = 1500; this.sp = new Float32Array(N * 3).fill(-1000); this.sv = new Float32Array(N * 3); this.sl = new Float32Array(N); this.sf = new Float32Array(N); this.si = 0;
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(this.sp, 3));
+    this.spray = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.1, map: this.dropT, color: 0xdcecff, transparent: true, opacity: 0.38, depthWrite: false, alphaTest: 0.3 })); this.spray.frustumCulled = false; this.spray.renderOrder = 6; G.add(this.spray);
+  }
+  dispose() { this.world.group.remove(this.group); this.group.traverse(o => { if (o.geometry && o !== this.spray) o.geometry.dispose(); }); this.dropT.dispose(); this.spray.geometry.dispose(); for (const r of this.rt) if (r) r.dispose(); this.mPud.dispose(); this.mShe.dispose(); }
+  inside(x, z, k) { for (const p of this.list) { const dx = x - p.x, dz = z - p.z; if (dx * dx + dz * dz > p.l * p.l) continue; const al = dx * p.sh + dz * p.ch, ac = dx * p.ch - dz * p.sh, a = al / (p.l * 0.5), b = ac / (p.w * 0.5); if (a * a + b * b < k) return p; } return null; }
+  update(dt) {
+    this.t += dt; this.mPud.uniforms.time.value = this.mShe.uniforms.time.value = this.t;
+    const sp = this.sp, sv = this.sv, sl = this.sl, sf = this.sf;
+    for (let j = 0; j < this.SN; j++) { if (sl[j] <= 0) { if (sp[j * 3 + 1] > -500) sp[j * 3 + 1] = -1000; continue; } sl[j] -= dt; sv[j * 3 + 1] -= 9.8 * dt; sp[j * 3] += sv[j * 3] * dt; sp[j * 3 + 1] += sv[j * 3 + 1] * dt; sp[j * 3 + 2] += sv[j * 3 + 2] * dt; if (sp[j * 3 + 1] < sf[j]) sl[j] = 0; }
+    this.spray.geometry.attributes.position.needsUpdate = true;
+    for (const L of this.lens) { L.t += dt; }
+  }
+  drive(q, dt, mul) {   // a car (sim q) crossing puddles: water flies sideways from every wheel that is inside one
+    const v = Math.abs(q.vf); const acc = q._sa || (q._sa = [0, 0, 0, 0]); if (v < 8) { acc.fill(0); return; }
+    const sh = Math.sin(q.h), ch = Math.cos(q.h), W = [[-0.93, 1.3], [0.93, 1.3], [-0.93, -1.3], [0.93, -1.3]], kv = Math.pow(v / 33, 0.8);
+    for (let i = 0; i < 4; i++) {
+      const ox = W[i][0], oz = W[i][1], wx = q.x + ch * ox + sh * oz, wz = q.z - sh * ox + ch * oz, p = this.inside(wx, wz, 0.55);
+      if (!p) { acc[i] = 0; continue; }
+      acc[i] += 380 * kv * mul * dt; const sg = Math.sign(ox), fy = p.y + 0.03;
+      while (acc[i] >= 1) {
+        acc[i]--; const j = this.si = (this.si + 1) % this.SN, r = Math.random, lat = sg * (1.8 + r() * 3.4) + (r() - 0.5) * 1.2, up = (2 + r() * 4.5) * Math.pow(v / 33, 0.6), fw = q.vf * 0.3 + (r() - 0.5) * 3.2;
+        this.sp[j * 3] = wx + ch * sg * 0.1; this.sp[j * 3 + 1] = fy + 0.07; this.sp[j * 3 + 2] = wz - sh * sg * 0.1;
+        this.sv[j * 3] = ch * lat + sh * fw; this.sv[j * 3 + 1] = up; this.sv[j * 3 + 2] = -sh * lat + ch * fw; this.sl[j] = 0.6 + r() * 0.7; this.sf[j] = fy;
+      }
+    }
+  }
+  setVis(v) { this.group.visible = v; }
+  reflect(R, scene, cam, q, n, vx, vy, vw, vh, low, split) {   // before drawing view n: render the mirrored scene into this view's target and hand it to the puddle shaders
+    let best = null, bd = 1e9; for (const p of this.list) { const d = p.s - q.s; if (d > -14 && d < 80 && Math.abs(d) < bd) { bd = Math.abs(d); best = p; } }
+    this.near = best; this.group.visible = !!best; if (!best) return;
+    const scale = Config.puddles.mirrorScale, w = Math.max(16, Math.round(vw * scale)), h = Math.max(16, Math.round(vh * scale));
+    for (const m of [this.mPud, this.mShe]) { m.uniforms.vp.value.set(vx, vy, vw, vh); m.uniforms.camPos.value.copy(cam.position); m.uniforms.strength.value = low ? 0 : Config.puddles.reflect; }
+    if (low) return;
+    let rt = this.rt[n]; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = this.rt[n] = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); }
+    this.mPud.uniforms.tR.value = this.mShe.uniforms.tR.value = rt.texture;
+    const yR = best.y, keepRain = this.world.rain && this.world.rain.visible; this.group.visible = false; if (this.world.rain) this.world.rain.visible = false;
+    scene.scale.y = -1; scene.position.y = 2 * yR; if (Config.puddles.clip !== false) R.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), yR + 0.02)];
+    R.setScissorTest(false); R.setRenderTarget(rt); R.render(scene, cam); R.setRenderTarget(null); R.clippingPlanes = []; R.setScissorTest(!!split);
+    scene.scale.y = 1; scene.position.y = 0; this.group.visible = true; if (this.world.rain) this.world.rain.visible = keepRain;
+  }
+  tick(n, cam, q, dt, ih, split, cm) {   // after view n: did the camera just drive through a puddle? then splash the lens
+    const L = this.lens[n], hh = split ? Math.floor(ih / 2) : ih; L.y0 = split ? (n ? ih - hh : 0) : 0; L.h = hh;
+    this.cool[n] -= dt; const inP = !!this.inside(cam.position.x, cam.position.z, 0.6);
+    if (inP && !L.in && this.cool[n] <= 0 && Math.abs(q.vf) > 8) { this.splash(n, clamp(Math.abs(q.vf) / 33, 0.4, 1.6) * (cm >= 2 ? 1.2 : 0.9)); this.cool[n] = 0.6; }
+    L.in = inP;
+  }
+  splash(n, k) {
+    const L = this.lens[n], W = this.lw, H = L.h, y0 = L.y0, r = Math.random, BC = ['255,176,90', '255,70,180', '70,220,255', '255,60,60', '255,210,140'], cnt = Math.round(8 + 14 * k);
+    for (let i = 0; i < cnt; i++) L.drops.push({ x: r() * W, y: y0 + H * (0.3 + 0.7 * Math.sqrt(r())), r: H * (0.003 + Math.pow(r(), 2.8) * 0.0075) * Math.pow(k, 0.3), life: 1 + r() * 1.2, vy: H * (0.004 + r() * 0.03) });
+    for (let i = 0, m = 5 + Math.round(4 * k); i < m; i++) L.bok.push({ x: r() * W, y: y0 + H * (0.25 + 0.75 * r()), r: H * (0.025 + r() * 0.045), c: BC[(r() * BC.length) | 0], a: 0.1 + r() * 0.12, life: 1.2 + r() });
+  }
+  drawLens(ctx, W, H, dt) {
+    this.lw = W; ctx.clearRect(0, 0, W, H);
+    for (const L of this.lens) {
+      if (!L.drops.length && !L.bok.length) continue; const y0 = L.y0 || 0, hh = L.h || H;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, hh); ctx.clip();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const b of L.bok) { b.life -= dt; const a = clamp(b.life / 0.8, 0, 1) * b.a; if (a <= 0) continue; const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r); g.addColorStop(0, `rgba(${b.c},${a * 0.6})`); g.addColorStop(0.75, `rgba(${b.c},${a * 0.8})`); g.addColorStop(0.92, `rgba(${b.c},${a * 1.5})`); g.addColorStop(1, `rgba(${b.c},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.2832); ctx.fill(); }
+      ctx.globalCompositeOperation = 'source-over';
+      for (const d of L.drops) {
+        d.life -= dt; d.y += d.vy * dt; const a = clamp(d.life / 0.6, 0, 1); if (a <= 0) continue; const r = Math.max(2, d.r * 1.15), g = d.y; ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.moveTo(d.x, g - r * 2.1); ctx.bezierCurveTo(d.x + r * 0.2, g - r * 1.2, d.x + r, g - r * 0.6, d.x + r, g); ctx.arc(d.x, g, r, 0, Math.PI); ctx.bezierCurveTo(d.x - r, g - r * 0.6, d.x - r * 0.2, g - r * 1.2, d.x, g - r * 2.1); ctx.closePath();
+        ctx.fillStyle = 'rgba(165,205,250,.2)'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(225,240,255,.28)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(d.x - r * 0.35, g - r * 0.1, Math.max(0.7, r * 0.22), 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
+      }
+      ctx.restore(); L.drops = L.drops.filter(d => d.life > 0 && d.y < y0 + hh); L.bok = L.bok.filter(b => b.life > 0);
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 
 /* ============================ Camera ============================ */
@@ -2617,7 +2762,7 @@ class Game {
     const split = this.isSplit(); if (this.retro && !this.hires) { ih = Math.min(Math.round(Config.retroHeight * (split ? 1.6 : 1)), h); iw = Math.round(ih * w / h); } else { const pr = Math.min(devicePixelRatio || 1, 1.5); iw = Math.round(w * pr); ih = Math.round(h * pr); }
     if (split) ih -= ih % 2; this.rw = iw; this.rh = ih; this.renderer.setPixelRatio(1); this.renderer.setSize(iw, ih, false);
     for (const c of [this.camera, this.camera2]) { c.aspect = w / (split ? h / 2 : h); c.updateProjectionMatrix(); }
-    this.canvas.classList.toggle('pixel', this.retro && !this.hires); $('scan').hidden = !this.retro; setRetroFilter(this.retro);
+    this.canvas.classList.toggle('pixel', this.retro && !this.hires); { const ln = $('lens'); ln.width = iw; ln.height = ih; ln.classList.toggle('pixel', this.retro && !this.hires); } $('scan').hidden = !this.retro; setRetroFilter(this.retro);
   }
   setRetro(v) { this.retro = v; this.save('retro', v ? '1' : '0'); this.refreshToggles(); this.applyQuality(); }
   setHires(v) { if (!this.retro) return; this.hires = v; this.save('hires', v ? '1' : '0'); this.refreshToggles(); this.applyQuality(); }
@@ -3014,6 +3159,7 @@ class Game {
   drawMirror(q, n, split, iw, ih) {   // rear-view mirror: only with the hood / bumper cameras (and not while looking back); a mirrored second render in a small viewport at the top centre of the player's view
     const R = this.renderer, M = this.mcam, el = n ? this.mir2 : this.mir1, cc = n ? this.cam2 : this.cam, on = this.mirOn && !this.menuLike() && cc.mode >= 2 && !cc.back;
     if (el.hidden === on) el.hidden = !on; if (!on) return;
+    const PP = this.world.puddles, ppv = PP && PP.group.visible; if (PP) PP.group.visible = false;   // the puddle shaders only know the main view
     const vh = split ? Math.floor(ih / 2) : ih, vy = split ? (n ? 0 : ih - vh) : 0, w = Math.round(iw * 0.24), h = Math.round(w / 4.6), x = Math.round(iw * 0.38), top = this.mirTop(n, split, ih), y = vy + vh - top - h;
     const key = x + ',' + y + ',' + w + ',' + h + ',' + ih; if (el._k !== key) { el._k = key; el.style.left = x / iw * 100 + '%'; el.style.width = w / iw * 100 + '%'; el.style.top = (ih - y - h) / ih * 100 + '%'; el.style.height = h / ih * 100 + '%'; }
     const sy = Math.sin(q.h), cy = Math.cos(q.h), tx = q.x - sy * 60, tz = q.z - cy * 60, own = n ? this.carModel2 : this.carModel, keepVis = own && own.root.visible, rain = this.world.rain, rv = rain && rain.visible;
@@ -3022,7 +3168,7 @@ class Game {
     if (own) own.root.visible = false; if (rain) rain.visible = false;
     R.setScissorTest(true); R.setViewport(x, y, w, h); R.setScissor(x, y, w, h);
     this.scene.scale.x = -1; R.render(this.scene, M); this.scene.scale.x = 1;
-    if (own) own.root.visible = keepVis; if (rain) rain.visible = rv; if (!split) R.setScissorTest(false);
+    if (own) own.root.visible = keepVis; if (rain) rain.visible = rv; if (PP) PP.group.visible = ppv; if (!split) R.setScissorTest(false);
   }
   cycleCam(n) {   // C = player 1, V = player 2: default, closer, hood, bumper (no car)
     const cam = n ? this.cam2 : this.cam, names = ['Câmera padrão', 'Câmera próxima', 'Câmera capô', 'Câmera para-choque'];
@@ -3299,6 +3445,7 @@ class Game {
       [-0.93, 0.93].forEach((lx, wi) => this.fx.skidAt(w0 + wi, q.x - sh * 1.3 + ch * lx, q.z - ch * 1.3 - sh * lx, sk && q.surface === 'road'));
     });
     this.fx.update(dt);
+    { const P = this.world.puddles; if (P && (this.state === 'race' || this.state === 'finishing')) { P.drive(sim, dt, 1); if (split) P.drive(sim2, dt, 1); for (const b of this.bots) if (b.model && b.model.root.visible && Math.abs(b.sim.s - sim.s) < 60) P.drive(b.sim, dt, 0.5); } }   // water thrown from the wheels
     if (this.state === 'garage') { const pk = this.gp + ':' + this.carId + ':' + this.carId2 + ':' + this.paintIdx(1, this.carId) + ':' + this.paintIdx(2, this.carId2); if (pk !== this._pk) { this._pk = pk; this.paintBtn(); } }
     if (this.state === 'garage' && this.gmode !== 'shop' && this.curSel() === 'random') { this._gt = (this._gt || 0) + dt; if (this._gt > 2.6) { this._gt = 0; this.gdir = 1; if (this.gp === 2) this.useCar2(this.pickRandom2()); else this.useCar(this.pickRandom()); return; } }   // random slot: preview cycles through the cars
     if (this.menuLike()) this.cam.attract(H[gv].sim, dt, this.state === 'garage'); else { this.cam.back = !!this.input.back(this.two ? 1 : undefined); this.cam2.back = !!this.input.back(2); this.cam.update(dt, sim); if (split) this.cam2.update(dt, sim2); }
@@ -3315,8 +3462,11 @@ class Game {
       this.world.follow(cam);
       if ((A.rain || A.snow) && this.world.rain) { this.world.rain.visible = !this.world.inTunnel(q.s); this.world.rainUpdate(dt, cam, q.vf * Math.sin(q.h), q.vf * Math.cos(q.h), i === 0); }
       const own = n ? this.carModel2 : this.carModel, hide = own && !this.menuLike() && ((n ? this.cam2 : this.cam).mode === 3 || (n ? this.cam2 : this.cam).back), keepVis = own && own.root.visible; if (hide) own.root.visible = false;
+      const P = this.world.puddles, racing = this.state === 'race' || this.state === 'finishing'; if (P) { P.lw = iw; P.reflect(R, this.scene, cam, q, n, 0, split ? (n ? 0 : ih - hh) : 0, iw, split ? hh : ih, this.gridLow, split); }   // puddles: mirrored pass first
       R.render(this.scene, cam); if (hide) own.root.visible = keepVis; this.sunFlare(n, cam); this.drawMirror(q, n, split, iw, ih, dt);
+      if (P && racing) P.tick(n, cam, q, dt, ih, split, (n ? this.cam2 : this.cam).mode);   // camera through a puddle: drops on the lens
     });
+    { const P = this.world.puddles, ln = this._lctx || (this._lctx = $('lens').getContext('2d')); if (P) { P.drawLens(ln, iw, ih, dt); this._lp = true; } else if (this._lp) { ln.clearRect(0, 0, iw, ih); this._lp = false; } }
     if (split) R.setScissorTest(false); else if (this._fo1 !== '0') { this._fo1 = '0'; $('flare2').hidden = true; }
     this.botSound(dt);
     // audio: one engine voice per player
