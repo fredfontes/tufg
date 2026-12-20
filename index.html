@@ -42,6 +42,7 @@ body{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px
 #gl.pixel{image-rendering:pixelated;image-rendering:crisp-edges}
 #lens{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 #lens.pixel{image-rendering:pixelated;image-rendering:crisp-edges}
+#msnow{position:fixed;inset:0;width:100%;height:100%;z-index:600;pointer-events:none;image-rendering:pixelated}
 #scan{position:absolute;inset:0;pointer-events:none;
   background:repeating-linear-gradient(to bottom,rgba(0,0,0,.0) 0,rgba(0,0,0,.0) 2px,rgba(0,0,0,.16) 3px,rgba(0,0,0,.0) 4px),
   radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.45) 100%);mix-blend-mode:multiply}
@@ -405,6 +406,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
 <div id="app">
   <canvas id="gl"></canvas>
   <canvas id="lens"></canvas>
+  <canvas id="msnow" hidden></canvas>
   <div id="scan" hidden></div>
   <div id="hitflash"></div>
   <div class="mir" id="mir1" hidden></div><div class="mir" id="mir2" hidden></div>
@@ -508,7 +510,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
         <div class="mkeys"><span>Sozinho: WASD ou setas</span><span><kbd>P</kbd><kbd>Esc</kbd> pausar</span><span><kbd>R</kbd> reiniciar</span><span><kbd>B</kbd> retrovisor</span><span><kbd>G</kbd> garagem <kbd>V</kbd> pista <kbd>X</kbd> campeonato</span><span>Menu: <kbd>↑</kbd><kbd>↓</kbd> navegar <kbd>←</kbd><kbd>→</kbd> opção</span></div>
       </div>
       <details class="mdet">
-        <summary>Estado do projeto · v0.93</summary>
+        <summary>Estado do projeto · v0.95</summary>
         <ul>
           <li><b>Pronto:</b> tela dividida para 2 jogadores (J1 em cima com WASD + Espaço, J2 embaixo com setas + Ctrl direito), grid de largada com 10 carros (9 pilotos de IA que desviam do tráfego, batem e ultrapassam; opção de grid reduzido com 5), posição no HUD e no resultado, campeonato de 20 etapas (5 pistas × amanhecer, dia, entardecer, noite, chuva sorteada) com pontos, progresso salvo e final no oásis do tepui, 5 pistas (litoral, centro urbano, fazenda, serra, cânion) com cenário próprio e opção de pista aleatória, horários (amanhecer, dia, entardecer com sun flare, noite), chuva (menos aderência) e opções Aleatório para pista, horário e clima, garagem com classes C/B/A/S, tráfego, colisões, pausa, resultado, melhor tempo por pista, filtro retrô, som sintetizado por carro (motor por rotação e marcha, troca de marcha, turbo, estouros, freada, derrapagem, chuva; sons personalizados por carro no vehicles.js), carros e pistas configuráveis em vehicles.js e tracks.js.</li>
           <li><b>Planejado:</b> campeonato para 2 jogadores, pontos por posição.</li>
@@ -685,8 +687,11 @@ const Config = {
     noite: { label: 'Noite', skyTop: '#04060f', skyMid: '#0c1530', horizon: '#1c2848', fog: '#0a1020', fogNear: 40, fogFar: 300, sun: '#dfe8ff',
       sunDir: [-0.4, 0.5, 0.75], hemiSky: '#5a6aa0', hemiGround: '#14141c', hemi: 0.5, sunLight: '#8a9cd0', sunI: 0.3, tint: '#5c6c9c', flare: 0, stars: 1, moon: true, headlights: 1, winLit: 0.5, lampGlow: true }
   },
-  weathers: { limpo: { label: 'Limpo' }, chuva: { label: 'Chuva' }, neve: { label: 'Neve', secret: true, code: 'neve' } }   // secret = not in the track menu, only with its cheat code (typed or #neve in the URL)
+  weathers: { limpo: { label: 'Limpo' }, chuva: { label: 'Chuva' }, neve: { label: 'Neve', secret: true, code: 'neve', season: true } },   // season: while Config.snowSeason is active the snow is open (weather menu, drawn by 'Aleatório', snowfall on the menus); outside it, only with the cheat code   // secret = not in the track menu, only with its cheat code (typed or #neve in the URL)
 };
+Config.snowSeason = { month: 11, chance: 0.3, menu: true };   // snow is a December thing (month 11, 0 = January); switches on and off by itself. chance = odds of snow in a random draw (when it is not rain), menu = snowfall that piles up on the menus. month: -1 turns it off
+Config.snowOn = () => Config.snowSeason.month >= 0 && new Date().getMonth() === Config.snowSeason.month;
+Config.wxOpen = id => { const w = Config.weathers[id]; return !!w && (!w.secret || (!!w.season && Config.snowOn())); };   // weathers that show up in the menu
 for (const [id, t] of Object.entries(Config.tracks)) t.id = id;
 Config.champ = Object.assign({ times: ['amanhecer', 'dia', 'entardecer', 'noite'], tracks: null, finale: 'oasis', finaleTime: 'amanhecer', passGrade: 'C', points: { S: 100, A: 75, B: 55, C: 35, D: 15 },
   startClass: 'C', startCash: 0, repeat: 0.3,   // starts owning only this class; replaying a stage already passed pays this fraction
@@ -742,7 +747,7 @@ Config.champTracks = Config.trackOrder.filter(id => !Config.tracks[id].variantOf
 for (const c of Object.values(Config.cars)) c.rating = rateCar(c);
 // Starting grid (single player): the player plus AI drivers. Defaults here; edit the `grid` block in vehicles.js.
 /* Rain puddles (v0.93): count per track, size ranges (m), reflection strength of the puddles, share of that reflection on the wet asphalt, brightness gain of the mirrored image (rainy nights are dark), and the resolution of the mirror pass (0.5 = half). on:false turns the whole thing off. */
-Config.puddles = { on: true, count: 12, w: [1.6, 3.2], l: [4, 9], reflect: 0.85, gain: 2.2, sheen: 0.35, mirrorScale: 0.5 };
+Config.puddles = { on: true, count: 36, w: [1.8, 3.6], l: [4, 10], reflect: 0.85, gain: 2.2, sheen: 0.35, mirrorScale: 0.5 };
 Config.grid = Object.assign({ cars: 10, reduced: 5, rowGap: 18, laneOffset: 2.6, playerSlot: null, balance: 0.6, champBalance: 0.3, bossSkill: 0.05, skill: [0.9, 1.0], rubber: 0.05, trafficScale: 0.6,
   names: [], colors: [0xc43b2b, 0x2f6fd6, 0xe9ecef, 0x23262b, 0x2e8b57, 0x7a4aa8] }, V.grid || {});
 
@@ -2032,10 +2037,10 @@ class FX {
 /* ============================ Rain puddles (v0.93) ============================
    Only in rain races. Puddles are flat decals on the road with a real-time reflection: the scene is drawn mirrored about the road
    (a second pass into a small render target, per view) and sampled inside the puddle. The wet asphalt gets a weak, smeared version of the same reflection.
-   Cars spray water sideways when a wheel crosses a puddle, and when the camera crosses one, translucent drops and bokeh discs run on the lens (#lens canvas). */
+   Cars spray water sideways when a wheel crosses a puddle, and when the camera crosses one, translucent water beads stick to the lens (#lens canvas). */
 class Puddles {
   constructor(world) {
-    const T = world.track, C = Config.puddles, G = this.group = new THREE.Group(); this.world = world; this.T = T; this.list = []; this.rt = [null, null]; this.lens = [{ drops: [], bok: [], t: 0 }, { drops: [], bok: [], t: 0 }]; this.t = 0; this.cool = [0, 0];
+    const T = world.track, C = Config.puddles, G = this.group = new THREE.Group(); this.world = world; this.T = T; this.list = []; this.rt = [null, null]; this.lens = [{ drops: [], t: 0 }, { drops: [], t: 0 }]; this.t = 0; this.cool = [0, 0];
     world.group.add(G);
     const vs = `varying vec2 vUv;varying vec3 vW;varying float vSeed;varying float vDep;
 #include <fog_pars_vertex>
@@ -2095,9 +2100,9 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     }
     // spray: small translucent droplets thrown sideways from the wheels
     const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(16, 16, 14, 0, Math.PI * 2); g.fill(); this.dropT = new THREE.CanvasTexture(c);
-    const N = this.SN = 1500; this.sp = new Float32Array(N * 3).fill(-1000); this.sv = new Float32Array(N * 3); this.sl = new Float32Array(N); this.sf = new Float32Array(N); this.si = 0;
+    const N = this.SN = 2600; this.sp = new Float32Array(N * 3).fill(-1000); this.sv = new Float32Array(N * 3); this.sl = new Float32Array(N); this.sf = new Float32Array(N); this.si = 0;
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(this.sp, 3));
-    this.spray = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.1, map: this.dropT, color: 0xdcecff, transparent: true, opacity: 0.38, depthWrite: false, alphaTest: 0.3 })); this.spray.frustumCulled = false; this.spray.renderOrder = 6; G.add(this.spray);
+    this.spray = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.22, map: this.dropT, color: 0xdcecff, transparent: true, opacity: 0.5, depthWrite: false, alphaTest: 0.3 })); this.spray.frustumCulled = false; this.spray.renderOrder = 6; G.add(this.spray);
   }
   dispose() { this.world.group.remove(this.group); this.group.traverse(o => { if (o.geometry && o !== this.spray) o.geometry.dispose(); }); this.dropT.dispose(); this.spray.geometry.dispose(); for (const r of this.rt) if (r) r.dispose(); this.mPud.dispose(); this.mShe.dispose(); }
   inside(x, z, k) { for (const p of this.list) { const dx = x - p.x, dz = z - p.z; if (dx * dx + dz * dz > p.l * p.l) continue; const al = dx * p.sh + dz * p.ch, ac = dx * p.ch - dz * p.sh, a = al / (p.l * 0.5), b = ac / (p.w * 0.5); if (a * a + b * b < k) return p; } return null; }
@@ -2112,9 +2117,9 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     const v = Math.abs(q.vf); const acc = q._sa || (q._sa = [0, 0, 0, 0]); if (v < 8) { acc.fill(0); return; }
     const sh = Math.sin(q.h), ch = Math.cos(q.h), W = [[-0.93, 1.3], [0.93, 1.3], [-0.93, -1.3], [0.93, -1.3]], kv = Math.pow(v / 33, 0.8);
     for (let i = 0; i < 4; i++) {
-      const ox = W[i][0], oz = W[i][1], wx = q.x + ch * ox + sh * oz, wz = q.z - sh * ox + ch * oz, p = this.inside(wx, wz, 0.55);
+      const ox = W[i][0], oz = W[i][1], wx = q.x + ch * ox + sh * oz, wz = q.z - sh * ox + ch * oz, p = this.inside(wx, wz, 0.95);
       if (!p) { acc[i] = 0; continue; }
-      acc[i] += 380 * kv * mul * dt; const sg = Math.sign(ox), fy = p.y + 0.03;
+      acc[i] += 520 * kv * mul * dt; const sg = Math.sign(ox), fy = p.y + 0.03;
       while (acc[i] >= 1) {
         acc[i]--; const j = this.si = (this.si + 1) % this.SN, r = Math.random, lat = sg * (1.8 + r() * 3.4) + (r() - 0.5) * 1.2, up = (2 + r() * 4.5) * Math.pow(v / 33, 0.6), fw = q.vf * 0.3 + (r() - 0.5) * 3.2;
         this.sp[j * 3] = wx + ch * sg * 0.1; this.sp[j * 3 + 1] = fy + 0.07; this.sp[j * 3 + 2] = wz - sh * sg * 0.1;
@@ -2125,13 +2130,13 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
   setVis(v) { this.group.visible = v; }
   reflect(R, scene, cam, q, n, vx, vy, vw, vh, low, split) {   // before drawing view n: render the mirrored scene into this view's target and hand it to the puddle shaders
     let best = null, bd = 1e9; for (const p of this.list) { const d = p.s - q.s; if (d > -14 && d < 80 && Math.abs(d) < bd) { bd = Math.abs(d); best = p; } }
-    this.near = best; this.group.visible = !!best; if (!best) return;
+    this.near = best; this.group.visible = true;
     const scale = Config.puddles.mirrorScale, w = Math.max(16, Math.round(vw * scale)), h = Math.max(16, Math.round(vh * scale));
     for (const m of [this.mPud, this.mShe]) { m.uniforms.vp.value.set(vx, vy, vw, vh); m.uniforms.camPos.value.copy(cam.position); m.uniforms.strength.value = low ? 0 : Config.puddles.reflect; }
     if (low) return;
     let rt = this.rt[n]; if (!rt || rt.width !== w || rt.height !== h) { if (rt) rt.dispose(); rt = this.rt[n] = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); }
     this.mPud.uniforms.tR.value = this.mShe.uniforms.tR.value = rt.texture;
-    const yR = best.y, keepRain = this.world.rain && this.world.rain.visible; this.group.visible = false; if (this.world.rain) this.world.rain.visible = false;
+    const yR = best ? best.y : this.T.yAt(q.s + 12) + 0.02, keepRain = this.world.rain && this.world.rain.visible; this.group.visible = false; if (this.world.rain) this.world.rain.visible = false;
     scene.scale.y = -1; scene.position.y = 2 * yR; if (Config.puddles.clip !== false) R.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), yR + 0.02)];
     R.setScissorTest(false); R.setRenderTarget(rt); R.render(scene, cam); R.setRenderTarget(null); R.clippingPlanes = []; R.setScissorTest(!!split);
     scene.scale.y = 1; scene.position.y = 0; this.group.visible = true; if (this.world.rain) this.world.rain.visible = keepRain;
@@ -2143,27 +2148,52 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     L.in = inP;
   }
   splash(n, k) {
-    const L = this.lens[n], W = this.lw, H = L.h, y0 = L.y0, r = Math.random, BC = ['255,176,90', '255,70,180', '70,220,255', '255,60,60', '255,210,140'], cnt = Math.round(8 + 14 * k);
-    for (let i = 0; i < cnt; i++) L.drops.push({ x: r() * W, y: y0 + H * (0.3 + 0.7 * Math.sqrt(r())), r: H * (0.003 + Math.pow(r(), 2.8) * 0.0075) * Math.pow(k, 0.3), life: 1 + r() * 1.2, vy: H * (0.004 + r() * 0.03) });
-    for (let i = 0, m = 5 + Math.round(4 * k); i < m; i++) L.bok.push({ x: r() * W, y: y0 + H * (0.25 + 0.75 * r()), r: H * (0.025 + r() * 0.045), c: BC[(r() * BC.length) | 0], a: 0.1 + r() * 0.12, life: 1.2 + r() });
+    const L = this.lens[n], W = this.lw, H = L.h, y0 = L.y0, r = Math.random, cnt = Math.round(10 + 16 * k);
+    for (let i = 0; i < cnt; i++) L.drops.push({ x: r() * W, y: y0 + H * (0.3 + 0.7 * Math.sqrt(r())), r: H * (0.005 + Math.pow(r(), 2.4) * 0.014) * Math.pow(k, 0.3), life: 1.2 + r() * 1.3, vy: H * (0.003 + r() * 0.02) });
   }
-  drawLens(ctx, W, H, dt) {
+  drawLens(ctx, W, H, dt) {   // water beads stuck on the lens: round, 50% see-through, they fade out while sliding down a little
     this.lw = W; ctx.clearRect(0, 0, W, H);
     for (const L of this.lens) {
-      if (!L.drops.length && !L.bok.length) continue; const y0 = L.y0 || 0, hh = L.h || H;
+      if (!L.drops.length) continue; const y0 = L.y0 || 0, hh = L.h || H;
       ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, hh); ctx.clip();
-      ctx.globalCompositeOperation = 'lighter';
-      for (const b of L.bok) { b.life -= dt; const a = clamp(b.life / 0.8, 0, 1) * b.a; if (a <= 0) continue; const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r); g.addColorStop(0, `rgba(${b.c},${a * 0.6})`); g.addColorStop(0.75, `rgba(${b.c},${a * 0.8})`); g.addColorStop(0.92, `rgba(${b.c},${a * 1.5})`); g.addColorStop(1, `rgba(${b.c},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.2832); ctx.fill(); }
-      ctx.globalCompositeOperation = 'source-over';
       for (const d of L.drops) {
-        d.life -= dt; d.y += d.vy * dt; const a = clamp(d.life / 0.6, 0, 1); if (a <= 0) continue; const r = Math.max(2, d.r * 1.15), g = d.y; ctx.globalAlpha = a;
-        ctx.beginPath(); ctx.moveTo(d.x, g - r * 2.1); ctx.bezierCurveTo(d.x + r * 0.2, g - r * 1.2, d.x + r, g - r * 0.6, d.x + r, g); ctx.arc(d.x, g, r, 0, Math.PI); ctx.bezierCurveTo(d.x - r, g - r * 0.6, d.x - r * 0.2, g - r * 1.2, d.x, g - r * 2.1); ctx.closePath();
-        ctx.fillStyle = 'rgba(165,205,250,.2)'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(225,240,255,.28)'; ctx.stroke();
-        ctx.beginPath(); ctx.arc(d.x - r * 0.35, g - r * 0.1, Math.max(0.7, r * 0.22), 0, 6.2832); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
+        d.life -= dt; d.y += d.vy * dt; const f = clamp(d.life / 0.7, 0, 1); if (f <= 0) continue; const r = Math.max(2, d.r);
+        ctx.globalAlpha = f * 0.5; ctx.fillStyle = 'rgb(190,218,250)'; ctx.beginPath(); ctx.ellipse(d.x, d.y, r, r * 1.12, 0, 0, 6.2832); ctx.fill();
+        ctx.globalAlpha = f * 0.5; ctx.strokeStyle = 'rgb(20,36,64)'; ctx.lineWidth = Math.max(1, r * 0.22); ctx.beginPath(); ctx.arc(d.x, d.y, r * 0.9, 0.2, Math.PI - 0.2); ctx.stroke();
+        ctx.globalAlpha = f * 0.8; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(d.x - r * 0.35, d.y - r * 0.4, Math.max(0.8, r * 0.28), 0, 6.2832); ctx.fill();
       }
-      ctx.restore(); L.drops = L.drops.filter(d => d.life > 0 && d.y < y0 + hh); L.bok = L.bok.filter(b => b.life > 0);
+      ctx.restore(); L.drops = L.drops.filter(d => d.life > 0 && d.y < y0 + hh);
     }
     ctx.globalAlpha = 1;
+  }
+}
+
+/* ====== MenuSnow (December): snowflakes fall over the menus and pile up on the panels, buttons, jukebox and the bottom edge. Config.snowSeason */
+class MenuSnow {
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d'); this.F = []; this.S = []; this.rt = 0; this.on = false; this.W = 0; this.H = 0; this.K = 2; this.bottom = 0; this.reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  size() { const K = this.K, W = Math.ceil(innerWidth / K), H = Math.ceil(innerHeight / K); if (W !== this.W || H !== this.H) { this.W = this.cv.width = W; this.H = this.cv.height = H; } }
+  scan() {   // surfaces where snow settles: the top edges of what is visible on the menu
+    const K = this.K, L = [], add = (el, max) => { if (!el || el.hidden) return; const r = el.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) return; const o = el._snow || (el._snow = { pile: 0 }); L.push({ l: r.left / K, r: r.right / K, top: r.top / K, max, o }); };
+    const scr = document.querySelector('.screen:not([hidden])'); if (scr) { add(scr.querySelector('.slab'), 6); scr.querySelectorAll('.btn, .car, .pcard').forEach(b => { if (b.offsetParent) add(b, 2.5); }); }
+    add(document.getElementById('deck'), 5); this.S = L;
+  }
+  tick(dt, active) {
+    const cv = this.cv; if (!active || this.reduce) { if (this.on) { this.on = false; cv.hidden = true; } return; }
+    if (!this.on) { this.on = true; cv.hidden = false; this.rt = 0; } this.size(); const W = this.W, H = this.H, c = this.c, F = this.F;
+    this.rt -= dt; if (this.rt <= 0) { this.rt = 0.6; this.scan(); }
+    const want = Math.round(Math.min(140, W * H / 3500)); while (F.length < want) F.push({ x: Math.random() * W, y: -Math.random() * H * 0.5, v: 10 + Math.random() * 14, s: Math.random() < 0.25 ? 2 : 1, p: Math.random() * 6.28 });
+    c.clearRect(0, 0, W, H); c.fillStyle = '#f4f8ff';
+    for (const f of F) {
+      const py = f.y; f.y += f.v * dt; f.p += dt * 1.4; f.x += Math.sin(f.p) * 6 * dt + 2 * dt;
+      let hit = false; for (const sf of this.S) { const top = sf.top - sf.o.pile; if (f.x >= sf.l && f.x <= sf.r && py < top && f.y >= top) { sf.o.pile = Math.min(sf.max, sf.o.pile + 0.1); hit = true; break; } }
+      if (!hit && f.y >= H - this.bottom) { this.bottom = Math.min(H * 0.05 + 8, this.bottom + 0.012); hit = true; }
+      if (hit || f.x > W + 4) { f.x = Math.random() * W; f.y = -2; f.v = 10 + Math.random() * 14; continue; }
+      c.globalAlpha = f.s > 1 ? 0.95 : 0.75; c.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
+    }
+    c.globalAlpha = 1;
+    for (const sf of this.S) { const p = sf.o.pile; if (p < 0.5) continue; const x0 = Math.floor(sf.l), x1 = Math.ceil(sf.r), top = sf.top; c.fillStyle = '#f4f8ff';
+      for (let x = x0; x < x1; x++) { const e = Math.min(1, Math.min(x - x0, x1 - 1 - x) / 3), h = Math.max(1, Math.round(p * (0.7 + 0.3 * Math.sin(x * 0.45 + sf.l)) * (0.35 + 0.65 * e))); c.fillRect(x, Math.round(top - h), 1, h); } }
+    if (this.bottom > 1) { c.fillStyle = '#f4f8ff'; for (let x = 0; x < W; x++) { const h = Math.round(this.bottom * (0.75 + 0.25 * Math.sin(x * 0.11) * Math.sin(x * 0.037 + 1))); c.fillRect(x, H - h, 1, h); } }
   }
 }
 
@@ -2490,7 +2520,7 @@ class Game {
     const saved = this.load('track', '');
     for (const t of toks) if (this.secretOf(t)) { this.unlockId(t); this._pj = true; }   // a secret car / track / weather named in the URL is a cheat code
     const st = this.load('time', 'padrao'), sw = this.load('wx', 'limpo');
-    this.timeSel = htm || (Config.times[st] || st === 'padrao' || st === 'random' ? st : 'padrao'); this.wxSel = hwx || ((Config.weathers[sw] && !Config.weathers[sw].secret) || sw === 'random' ? sw : 'limpo');
+    this.timeSel = htm || (Config.times[st] || st === 'padrao' || st === 'random' ? st : 'padrao'); this.wxSel = hwx || (Config.wxOpen(sw) || sw === 'random' ? sw : 'limpo');
     this.trackSel = htr || (Config.tracks[saved] || saved === 'random' ? saved : Config.trackOrder[0]); this.trackDef = Config.tracks[this.trackSel] || Config.tracks[Config.trackOrder[0]];
     // random track / time / weather: the world behind the first menu is already a drawn one (and the first race starts on it, with no reload)
     this._bgPick = this.trackSel === 'random'; if (this._bgPick && Config.baseOrder.length) this.trackDef = Config.tracks[Config.baseOrder[Math.floor(Math.random() * Config.baseOrder.length)]];
@@ -2574,7 +2604,7 @@ class Game {
   carOk(id) { return !!Config.cars[id] && (!this.secretCar(id) || this.unlocked.has('car:' + id)); }
   raceIds() { return Object.keys(Config.cars).filter(i => !this.secretCar(i)); }   // random picks, rivals and the AI grid never use secret (class X) cars
   visIds() { return Object.keys(Config.cars).filter(i => this.carOk(i)); }
-  secretOf(t) { return (Config.cars[t] && this.secretCar(t) && 'car') || (Config.tracks[t] && !Config.baseOrder.includes(t) && Config.tracks[t].code && 'track') || (Config.weathers[t] && Config.weathers[t].secret && 'weather') || null; }
+  secretOf(t) { return (Config.cars[t] && this.secretCar(t) && 'car') || (Config.tracks[t] && !Config.baseOrder.includes(t) && Config.tracks[t].code && 'track') || (Config.weathers[t] && Config.weathers[t].secret && !Config.wxOpen(t) && 'weather') || null; }
   unlockId(t) {
     const k = this.secretOf(t); if (!k) return; if (k === 'weather') return;
     this.unlocked.add(k + ':' + t); this.save('unlock', JSON.stringify([...this.unlocked])); if (k === 'track' && !Config.trackOrder.includes(t)) Config.trackOrder.push(t);
@@ -3015,7 +3045,7 @@ class Game {
   markRow() { const r = this._tr || 0, els = [$('tList'), $('tTimes').parentNode, $('tWx').parentNode]; els.forEach((e, i) => e.classList.toggle('rowsel', i === r)); }
   tracksOpt(d) {   // left / right change the option of the selected section
     const r = this._tr || 0; if (r === 0) { this.trackMove(d); return; }
-    const ids = r === 1 ? ['padrao', ...Object.keys(Config.times), 'random'] : [...Object.keys(Config.weathers).filter(k => !Config.weathers[k].secret), 'random'], cur = r === 1 ? this.timeSel : this.wxSel, i = Math.max(0, ids.indexOf(cur));
+    const ids = r === 1 ? ['padrao', ...Object.keys(Config.times), 'random'] : [...Object.keys(Config.weathers).filter(k => Config.wxOpen(k)), 'random'], cur = r === 1 ? this.timeSel : this.wxSel, i = Math.max(0, ids.indexOf(cur));
     this.setOpt(r === 1 ? 'time' : 'wx', ids[(i + d + ids.length) % ids.length]);
   }
   trackMove(d) { const ids = ['random', ...Config.trackOrder], i = ids.indexOf(this.trackSel); this.selectTrack(ids[(i + d + ids.length) % ids.length]); }
@@ -3026,7 +3056,7 @@ class Game {
     const keys = Object.keys(Config.times); let t = this.timeSel, w = this.wxSel, cur = this.atm;
     if (t === 'random') t = draw ? (() => { const pool = keys.length > 1 ? keys.filter(k => k !== (cur && cur.time)) : keys; return pool[Math.floor(Math.random() * pool.length)]; })() : (cur ? cur.time : 'dia');
     else if (t === 'padrao') t = def.time || (def.theme === 'tarde' ? 'entardecer' : 'dia');
-    if (w === 'random') w = draw ? (Math.random() < (def.rainChance == null ? 0.3 : def.rainChance) ? 'chuva' : 'limpo') : (cur ? cur.weather : 'limpo');
+    if (w === 'random') w = draw ? (Math.random() < (def.rainChance == null ? 0.3 : def.rainChance) ? 'chuva' : Config.snowOn() && Math.random() < Config.snowSeason.chance ? 'neve' : 'limpo') : (cur ? cur.weather : 'limpo');
     return Config.atmosphere(t, w);
   }
   bestKey(id, a) { id = id || this.trackDef.id; a = a || this.atm; return 'best.' + id + (a.time === 'dia' && a.weather === 'limpo' ? '' : '.' + a.time + '.' + a.weather); }
@@ -3036,7 +3066,7 @@ class Game {
       box.textContent = ''; for (const [v, label] of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = label; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === cur); b.addEventListener('click', () => { this.audio(); set(v); }); box.appendChild(b); }
     };
     mk($('tTimes'), [['padrao', 'Padrão'], ...Object.entries(Config.times).map(([k, t]) => [k, t.label]), ['random', 'Aleatório']], this.timeSel, v => this.setOpt('time', v));
-    mk($('tWx'), [...Object.entries(Config.weathers).filter(([k, t]) => !t.secret).map(([k, t]) => [k, t.label]), ['random', 'Aleatório']], this.wxSel, v => this.setOpt('wx', v));
+    mk($('tWx'), [...Object.entries(Config.weathers).filter(([k]) => Config.wxOpen(k)).map(([k, t]) => [k, t.label]), ['random', 'Aleatório']], this.wxSel, v => this.setOpt('wx', v));
   }
   setOpt(kind, v) {
     if (kind === 'time') this.timeSel = v; else this.wxSel = v; if (!(kind === 'wx' && Config.weathers[v] && Config.weathers[v].secret)) this.save(kind, v);
@@ -3419,6 +3449,7 @@ class Game {
   frame(now) {
     const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     try { this.advance(dt); if (this.ok) this.present(dt); this.hud(dt); } catch (e) { console.error(e); }
+    try { if (!this.msnow) this.msnow = new MenuSnow($('msnow')); this.msnow.tick(dt, Config.snowSeason.menu && Config.snowOn() && this.menuLike()); } catch (e) { console.error(e); }
     requestAnimationFrame(this.frame);
   }
   pose(m, q, dt) {

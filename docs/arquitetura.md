@@ -22,7 +22,7 @@ Scripts carregados na ordem: vehicles.js, tracks.js, ads.js, music.js, depois o 
 `Track.cy[i]` = altura do eixo (de `def.elev`); `yAt(s)`, `slopeAt(s)`, `terrain(i, lat)` e `ground(x, z, st)` dão alturas e inclinação. `band()` soma `cy[i]` (use `abs: true` para alturas absolutas). `CarSim.step` aplica a gravidade da ladeira; `Game.pose` posiciona e inclina carros; `ChaseCam`, retrovisor, `FX` e chuva usam `car.gy`/`fx.ground`. Física e colisão continuam 2D.
 
 ## Poças (v0.93)
-`class Puddles` (index.html, antes de `Camera`) é criada pelo `World` quando `theme.rain`: decalques com `ShaderMaterial` (poça + camada aditiva no asfalto), reflexo por segunda renderização da cena espelhada (`scene.scale.y = -1`, plano de corte, alvo por jogador), spray em `THREE.Points` e canvas 2D `#lens` para gotas e bokeh. O espelho retrovisor esconde o grupo das poças.
+`class Puddles` (index.html, antes de `Camera`) é criada pelo `World` quando `theme.rain`: decalques com `ShaderMaterial` (poça + camada aditiva no asfalto), reflexo por segunda renderização da cena espelhada (`scene.scale.y = -1`, plano de corte, alvo por jogador), spray em `THREE.Points` e canvas 2D `#lens` para gotas redondas (50% transparentes, sem bokeh). Com chuva o asfalto fica molhado na pista inteira e a passada espelhada roda sempre (v0.94). O espelho retrovisor esconde o grupo das poças.
 
 ## Estados do jogo
 `Game.state`: menu, countdown, race, result etc. Estado salvo no navegador (localStorage): escolhas, cor por jogador e carro, dinheiro/progresso do campeonato, opção de música.
