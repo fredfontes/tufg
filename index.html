@@ -510,7 +510,7 @@ body.tc #mini{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + min(26vh,1
         <div class="mkeys"><span>Sozinho: WASD ou setas</span><span><kbd>P</kbd><kbd>Esc</kbd> pausar</span><span><kbd>R</kbd> reiniciar</span><span><kbd>B</kbd> retrovisor</span><span><kbd>G</kbd> garagem <kbd>V</kbd> pista <kbd>X</kbd> campeonato</span><span>Menu: <kbd>↑</kbd><kbd>↓</kbd> navegar <kbd>←</kbd><kbd>→</kbd> opção</span></div>
       </div>
       <details class="mdet">
-        <summary>Estado do projeto · v0.95</summary>
+        <summary>Estado do projeto · v0.96</summary>
         <ul>
           <li><b>Pronto:</b> tela dividida para 2 jogadores (J1 em cima com WASD + Espaço, J2 embaixo com setas + Ctrl direito), grid de largada com 10 carros (9 pilotos de IA que desviam do tráfego, batem e ultrapassam; opção de grid reduzido com 5), posição no HUD e no resultado, campeonato de 20 etapas (5 pistas × amanhecer, dia, entardecer, noite, chuva sorteada) com pontos, progresso salvo e final no oásis do tepui, 5 pistas (litoral, centro urbano, fazenda, serra, cânion) com cenário próprio e opção de pista aleatória, horários (amanhecer, dia, entardecer com sun flare, noite), chuva (menos aderência) e opções Aleatório para pista, horário e clima, garagem com classes C/B/A/S, tráfego, colisões, pausa, resultado, melhor tempo por pista, filtro retrô, som sintetizado por carro (motor por rotação e marcha, troca de marcha, turbo, estouros, freada, derrapagem, chuva; sons personalizados por carro no vehicles.js), carros e pistas configuráveis em vehicles.js e tracks.js.</li>
           <li><b>Planejado:</b> campeonato para 2 jogadores, pontos por posição.</li>
@@ -748,6 +748,7 @@ for (const c of Object.values(Config.cars)) c.rating = rateCar(c);
 // Starting grid (single player): the player plus AI drivers. Defaults here; edit the `grid` block in vehicles.js.
 /* Rain puddles (v0.93): count per track, size ranges (m), reflection strength of the puddles, share of that reflection on the wet asphalt, brightness gain of the mirrored image (rainy nights are dark), and the resolution of the mirror pass (0.5 = half). on:false turns the whole thing off. */
 Config.puddles = { on: true, count: 36, w: [1.8, 3.6], l: [4, 10], reflect: 0.85, gain: 2.2, sheen: 0.35, mirrorScale: 0.5 };
+Config.lens = { on: true, max: 150, rain: 26, snow: 10, frostTime: 45, frostOut: 0.4 };   // water / snow on the windshield (LensFx): on, max drops on the glass (halved with 'Grid reduzido'), drops per second in rain / snow, seconds for the frost in the corners to build up in snow, frost strength seen from the outside cameras (0-1). The wiper and the rain on the glass only show on the interior cameras (hood / bumper)
 Config.grid = Object.assign({ cars: 10, reduced: 5, rowGap: 18, laneOffset: 2.6, playerSlot: null, balance: 0.6, champBalance: 0.3, bossSkill: 0.05, skill: [0.9, 1.0], rubber: 0.05, trafficScale: 0.6,
   names: [], colors: [0xc43b2b, 0x2f6fd6, 0xe9ecef, 0x23262b, 0x2e8b57, 0x7a4aa8] }, V.grid || {});
 
@@ -2141,28 +2142,87 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     R.setScissorTest(false); R.setRenderTarget(rt); R.render(scene, cam); R.setRenderTarget(null); R.clippingPlanes = []; R.setScissorTest(!!split);
     scene.scale.y = 1; scene.position.y = 0; this.group.visible = true; if (this.world.rain) this.world.rain.visible = keepRain;
   }
-  tick(n, cam, q, dt, ih, split, cm) {   // after view n: did the camera just drive through a puddle? then splash the lens
-    const L = this.lens[n], hh = split ? Math.floor(ih / 2) : ih; L.y0 = split ? (n ? ih - hh : 0) : 0; L.h = hh;
-    this.cool[n] -= dt; const inP = !!this.inside(cam.position.x, cam.position.z, 0.6);
-    if (inP && !L.in && this.cool[n] <= 0 && Math.abs(q.vf) > 8) { this.splash(n, clamp(Math.abs(q.vf) / 33, 0.4, 1.6) * (cm >= 2 ? 1.2 : 0.9)); this.cool[n] = 0.6; }
-    L.in = inP;
+  tick(n, cam, q, dt, cm) {   // after view n: did the camera just drive through a puddle? returns the splash strength (LensFx adds the beads), else 0
+    const L = this.lens[n]; this.cool[n] -= dt; const inP = !!this.inside(cam.position.x, cam.position.z, 0.6); let k = 0;
+    if (inP && !L.in && this.cool[n] <= 0 && Math.abs(q.vf) > 8) { k = clamp(Math.abs(q.vf) / 33, 0.4, 1.6) * (cm >= 2 ? 1.2 : 0.9); this.cool[n] = 0.6; }
+    L.in = inP; return k;
   }
-  splash(n, k) {
-    const L = this.lens[n], W = this.lw, H = L.h, y0 = L.y0, r = Math.random, cnt = Math.round(10 + 16 * k);
-    for (let i = 0; i < cnt; i++) L.drops.push({ x: r() * W, y: y0 + H * (0.3 + 0.7 * Math.sqrt(r())), r: H * (0.005 + Math.pow(r(), 2.4) * 0.014) * Math.pow(k, 0.3), life: 1.2 + r() * 1.3, vy: H * (0.003 + r() * 0.02) });
+}
+
+/* ====== LensFx: water and snow on the "windshield" (#lens canvas), one state per player view.
+   Rain: beads stick to the glass (interior cameras: hood / bumper), the bigger ones slide outwards with speed, merge and leave a trail; fast streaks hit it;
+   a wiper blade (interior cameras only) sweeps and wipes it. Snow: white clumps stick (the wiper clears them) and frost slowly fogs the corners (Config.lens). Puddle splashes add beads on any camera. */
+class LensFx {
+  constructor() { this.v = [this.mk(), this.mk()]; this.frost = null; this.dirty = false; }
+  mk() { return { d: [], on: false, acc: 0, hit: 0, mg: 0, fog: 0, ph: 0, wt: 1.5, wu: -1, wa: 3.0, wx: null, rect: null, cm: 0, back: false, ft: 0 }; }
+  update(n, dt, o) {
+    const C = Config.lens, s = this.v[n], H = o.H, W = o.W, y0 = o.y0, r = Math.random, inside = o.cm >= 2 && !o.back;
+    if (!o.racing || !C || !C.on) { if (s.on) { s.d.length = 0; s.fog = 0; s.on = false; s.wu = -1; s.wt = 1.5; } return; }
+    s.on = true; s.rect = { W, y0, H }; s.cm = o.cm; s.back = !!o.back; s.wx = o.wx; s.in = inside;
+    if (o.burst) for (let i = 0, c = Math.round(10 + 16 * o.burst); i < c; i++) s.d.push({ k: 0, x: r() * W, y: y0 + H * (0.3 + 0.7 * Math.sqrt(r())), r: H * (0.005 + Math.pow(r(), 2.4) * 0.014) * Math.pow(o.burst, 0.3), life: 1.2 + r() * 1.3, a: 0, vy: H * (0.003 + r() * 0.02) });
+    const sp = Math.min(1, o.v / 33), cap = o.low ? C.max / 2 : C.max;
+    if (o.wx && inside && s.d.length < cap) {   // new drops on the glass
+      s.acc += dt * (o.wx === 'rain' ? C.rain * (0.7 + 0.5 * sp) : C.snow);
+      while (s.acc >= 1) { s.acc--; const rr = Math.pow(r(), 2.2);
+        s.d.push(o.wx === 'rain' ? { k: 1, x: r() * W, y: y0 + H * (0.1 + 0.68 * r()), r: H * (0.008 + rr * 0.03), life: 1e9, a: 0, sl: 1 + r() * 5, tx: 0, ty: 0, sv: 0 }
+                                 : { k: 2, x: r() * W, y: y0 + H * (0.08 + 0.7 * r()), r: H * (0.006 + rr * 0.016), life: 9 + r() * 7, a: 0 }); }
+    }
+    if (o.wx === 'rain' && inside && sp > 0.35) {   // fast streaks: drops hitting the glass while moving
+      s.hit += dt * 14 * sp; while (s.hit >= 1) { s.hit--; const x = r() * W, y = y0 + H * (0.1 + 0.6 * r()), dx = x - W / 2, dy = y - (y0 + H * 0.5), l = Math.hypot(dx, dy) || 1;
+        s.d.push({ k: 3, x, y, dx: dx / l, dy: dy / l, len: H * (0.03 + 0.05 * r()), life: 0.25 + r() * 0.15, a: 0 }); }
+    }
+    // wiper
+    if (o.wx && inside) {
+      const px = W * 0.42, py = y0 + H * 0.84, L = H * 0.98, rest = 3.0, end = 0.18;
+      if (s.wu < 0) { s.wt -= dt; if (s.wt <= 0) { s.wu = 0; s.wt = (o.wx === 'rain' ? 2.4 : 3.2) - 0.6 * sp; } }
+      if (s.wu >= 0) { const a0 = s.wa; s.wu += dt / (o.wx === 'rain' ? 0.62 : 0.9); const u = Math.min(1, s.wu); s.wa = rest - (rest - end) * Math.sin(Math.PI * u); if (s.wu >= 1) { s.wu = -1; s.wa = rest; }
+        const lo = Math.min(a0, s.wa) - 0.05, hi = Math.max(a0, s.wa) + 0.05;
+        s.d = s.d.filter(d => { if (d.k === 0) return true; const dx = d.x - px, dy = py - d.y, ang = Math.atan2(dy, dx); return !(ang >= lo && ang <= hi && Math.hypot(dx, dy) < L + 6); }); }
+      s.wp = [px, py, L];
+    }
+    // drops: sliding, merging, melting
+    s.mg -= dt; const merge = s.mg <= 0; if (merge) s.mg = 0.12;
+    for (const d of s.d) {
+      d.a += dt;
+      if (d.k === 1 && d.a > d.sl) {   // big beads slide outwards (more with speed), shrinking a little and leaving a trail
+        if (!d.sv) { d.sv = 1; d.tx = d.x; d.ty = d.y; d.v0 = H * (0.012 + 0.2 * sp) * (0.6 + r()); }
+        const dx = d.x - W / 2, dy = d.y - (y0 + H * 0.5), l = Math.hypot(dx, dy) || 1, v0 = d.v0 * (0.5 + sp);
+        d.x += dx / l * v0 * dt * 0.8; d.y += (dy / l * 0.5 - 0.5 * sp) * v0 * dt + H * 0.01 * dt; d.r = Math.max(H * 0.003, d.r - H * 0.0006 * dt);
+        const tl = H * (0.03 + 0.07 * sp), ex = d.x - d.tx, ey = d.y - d.ty, el = Math.hypot(ex, ey); if (el > tl) { d.tx += ex / el * (el - tl); d.ty += ey / el * (el - tl); }
+        if (merge) for (const e of s.d) { if (e.k === 1 && !e.sv && e !== d && !e.dead && Math.hypot(e.x - d.x, e.y - d.y) < (e.r + d.r) * 0.85) { d.r = Math.min(H * 0.03, Math.sqrt(d.r * d.r + e.r * e.r) * 0.98); e.dead = true; } }
+      } else if (d.k === 0) { d.life -= dt; d.y += d.vy * dt; } else if (d.k === 2 || d.k === 3) d.life -= dt;
+    }
+    s.d = s.d.filter(d => !d.dead && d.life > 0 && d.y < y0 + H + 4 && d.x > -8 && d.x < W + 8);
+    if (o.wx === 'snow') s.fog = Math.min(1, s.fog + dt / C.frostTime); else s.fog = Math.max(0, s.fog - dt / 10);
   }
-  drawLens(ctx, W, H, dt) {   // water beads stuck on the lens: round, 50% see-through, they fade out while sliding down a little
-    this.lw = W; ctx.clearRect(0, 0, W, H);
-    for (const L of this.lens) {
-      if (!L.drops.length) continue; const y0 = L.y0 || 0, hh = L.h || H;
+  frostImg() {
+    if (this.frost) return this.frost; const w = 176, h = 99, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+    const g = x.createRadialGradient(w / 2, h / 2, h * 0.38, w / 2, h / 2, w * 0.62); g.addColorStop(0, 'rgba(226,237,249,0)'); g.addColorStop(0.55, 'rgba(226,237,249,.28)'); g.addColorStop(1, 'rgba(232,241,251,.85)');
+    x.fillStyle = g; x.fillRect(0, 0, w, h); let seed = 7; const rn = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 1500; i++) { const px = rn() * w, py = rn() * h, d = Math.hypot((px - w / 2) / (w / 2), (py - h / 2) / (h / 2)); if (rn() < Math.max(0, d - 0.45) * 1.3) { x.fillStyle = rn() < 0.5 ? 'rgba(255,255,255,.75)' : 'rgba(205,222,242,.7)'; x.fillRect(px | 0, py | 0, 1, 1); } }
+    return this.frost = c;
+  }
+  draw(ctx, W, H) {
+    let any = false; for (const s of this.v) if (s.on) any = true; if (!any && !this.dirty) return; ctx.clearRect(0, 0, W, H); this.dirty = any; if (!any) return;
+    for (const s of this.v) {
+      if (!s.on || !s.rect) continue; const { y0, H: hh } = s.rect;
       ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, hh); ctx.clip();
-      for (const d of L.drops) {
-        d.life -= dt; d.y += d.vy * dt; const f = clamp(d.life / 0.7, 0, 1); if (f <= 0) continue; const r = Math.max(2, d.r);
+      if (s.fog > 0.01) { ctx.imageSmoothingEnabled = false; ctx.globalAlpha = Math.min(1, s.fog * (s.in ? 1 : Config.lens.frostOut)); ctx.drawImage(this.frostImg(), 0, y0, W, hh); }
+      for (const d of s.d) {
+        if (d.k === 3) { const f = Math.min(1, d.life / 0.15); ctx.globalAlpha = 0.45 * f; ctx.strokeStyle = 'rgb(205,225,250)'; ctx.lineWidth = Math.max(1, hh * 0.003); ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x + d.dx * d.len, d.y + d.dy * d.len); ctx.stroke(); continue; }
+        if (d.k === 2) {   // snow clump: white, melts away at the end
+          const f = Math.min(1, d.life / 1.5), r = Math.max(1.5, d.r * (0.4 + 0.6 * f)); ctx.globalAlpha = 0.8 * f; ctx.fillStyle = 'rgb(244,249,255)'; ctx.fillRect(Math.round(d.x - r), Math.round(d.y - r * 0.8), Math.round(r * 2), Math.round(r * 1.6));
+          ctx.globalAlpha = 0.9 * f; ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(d.x - r * 0.5), Math.round(d.y - r * 0.8), Math.max(1, Math.round(r * 0.8)), 1); continue; }
+        const f = d.k === 0 ? Math.min(1, d.life / 0.7) : 1, r = Math.max(2, d.r); if (f <= 0) continue;
+        if (d.sv) { ctx.globalAlpha = 0.22; ctx.strokeStyle = 'rgb(190,218,250)'; ctx.lineWidth = Math.max(1, r * 0.5); ctx.beginPath(); ctx.moveTo(d.tx, d.ty); ctx.lineTo(d.x, d.y); ctx.stroke(); }
         ctx.globalAlpha = f * 0.5; ctx.fillStyle = 'rgb(190,218,250)'; ctx.beginPath(); ctx.ellipse(d.x, d.y, r, r * 1.12, 0, 0, 6.2832); ctx.fill();
-        ctx.globalAlpha = f * 0.5; ctx.strokeStyle = 'rgb(20,36,64)'; ctx.lineWidth = Math.max(1, r * 0.22); ctx.beginPath(); ctx.arc(d.x, d.y, r * 0.9, 0.2, Math.PI - 0.2); ctx.stroke();
+        ctx.strokeStyle = 'rgb(20,36,64)'; ctx.lineWidth = Math.max(1, r * 0.22); ctx.beginPath(); ctx.arc(d.x, d.y, r * 0.9, 0.2, Math.PI - 0.2); ctx.stroke();
         ctx.globalAlpha = f * 0.8; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(d.x - r * 0.35, d.y - r * 0.4, Math.max(0.8, r * 0.28), 0, 6.2832); ctx.fill();
       }
-      ctx.restore(); L.drops = L.drops.filter(d => d.life > 0 && d.y < y0 + hh);
+      if (s.in && s.wp) { const [px, py, L] = s.wp, a = s.wa, tx = px + Math.cos(a) * L, ty = py - Math.sin(a) * L, w = Math.max(4, hh * 0.02);   // the wiper blade (arm + blade)
+        ctx.globalAlpha = 1; ctx.lineCap = 'round'; ctx.strokeStyle = '#25282e'; ctx.lineWidth = w * 0.55; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(a) * L * 0.3, py - Math.sin(a) * L * 0.3); ctx.stroke();
+        ctx.strokeStyle = '#0a0b0d'; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(px + Math.cos(a) * L * 0.3, py - Math.sin(a) * L * 0.3); ctx.lineTo(tx, ty); ctx.stroke(); ctx.lineCap = 'butt'; }
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
@@ -2561,7 +2621,7 @@ class Game {
     this.models = {}; this.carModel = this.ensureModel(this.carId); this.scene.add(this.carModel.root);
     this.camera2 = new THREE.PerspectiveCamera(62, 16 / 9, 0.3, 1500); this.models2 = {}; this.carModel2 = this.model2(this.carId2); this.scene.add(this.carModel2.root); this.carModel2.root.visible = false;
     this.traffic = this.newTraffic(); this.buildTrafficMeshes();
-    this.fx = new FX(this.scene); this.fx.ground = (x, z) => this.track && this.track.hasElev ? this.track.ground(x, z, this._fxs || (this._fxs = { h: -1 })) : 0; this.mcam = new THREE.PerspectiveCamera(52, 4.6, 0.3, 450); this.mir1 = $('mir1'); this.mir2 = $('mir2'); this.mirOn = this.load('mirror', '1') !== '0'; this.cam = new ChaseCam(this.camera); this.cam2 = new ChaseCam(this.camera2); this.cam.mode = (+this.load('cam1', '0') || 0) % 4; this.cam2.mode = (+this.load('cam2', '0') || 0) % 4; this.flare = $('flare'); this.ft = { v: new THREE.Vector3(), d: new THREE.Vector3(), sd: new THREE.Vector3() };
+    this.lensfx = new LensFx(); this.fx = new FX(this.scene); this.fx.ground = (x, z) => this.track && this.track.hasElev ? this.track.ground(x, z, this._fxs || (this._fxs = { h: -1 })) : 0; this.mcam = new THREE.PerspectiveCamera(52, 4.6, 0.3, 450); this.mir1 = $('mir1'); this.mir2 = $('mir2'); this.mirOn = this.load('mirror', '1') !== '0'; this.cam = new ChaseCam(this.camera); this.cam2 = new ChaseCam(this.camera2); this.cam.mode = (+this.load('cam1', '0') || 0) % 4; this.cam2.mode = (+this.load('cam2', '0') || 0) % 4; this.flare = $('flare'); this.ft = { v: new THREE.Vector3(), d: new THREE.Vector3(), sd: new THREE.Vector3() };
     const pt = canvasTex(64, 128, (c, w, h) => { const im = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = 1 - y / h, hw = 0.1 + 0.4 * d, ax = Math.abs(x / w - 0.5), a = Math.max(0, 1 - ax / hw) * Math.pow(1 - d, 1.4), k = (y * w + x) * 4; im.data[k] = 255; im.data[k + 1] = 240; im.data[k + 2] = 190; im.data[k + 3] = Math.round(a * 200); } c.putImageData(im, 0, 0); });
     this.pool = new THREE.Mesh(new THREE.PlaneGeometry(12, 26), new THREE.MeshBasicMaterial({ map: pt, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); this.pool.rotation.order = 'YXZ'; this.pool.rotation.x = Math.PI / 2; this.pool.renderOrder = 2; this.scene.add(this.pool);
     this.pool2 = this.pool.clone(); this.pool2.material = this.pool.material.clone(); this.pool2.visible = false; this.scene.add(this.pool2);
@@ -3495,9 +3555,10 @@ class Game {
       const own = n ? this.carModel2 : this.carModel, hide = own && !this.menuLike() && ((n ? this.cam2 : this.cam).mode === 3 || (n ? this.cam2 : this.cam).back), keepVis = own && own.root.visible; if (hide) own.root.visible = false;
       const P = this.world.puddles, racing = this.state === 'race' || this.state === 'finishing'; if (P) { P.lw = iw; P.reflect(R, this.scene, cam, q, n, 0, split ? (n ? 0 : ih - hh) : 0, iw, split ? hh : ih, this.gridLow, split); }   // puddles: mirrored pass first
       R.render(this.scene, cam); if (hide) own.root.visible = keepVis; this.sunFlare(n, cam); this.drawMirror(q, n, split, iw, ih, dt);
-      if (P && racing) P.tick(n, cam, q, dt, ih, split, (n ? this.cam2 : this.cam).mode);   // camera through a puddle: drops on the lens
+      { const cc = n ? this.cam2 : this.cam, k = P && racing ? P.tick(n, cam, q, dt, cc.mode) : 0;   // camera through a puddle: splash on the lens
+        this.lensfx.update(n, dt, { W: iw, y0: split ? (n ? ih - hh : 0) : 0, H: split ? hh : ih, cm: cc.mode, v: Math.abs(q.vf), wx: A.rain ? 'rain' : A.snow ? 'snow' : null, racing, back: cc.back, low: this.gridLow, burst: k }); }
     });
-    { const P = this.world.puddles, ln = this._lctx || (this._lctx = $('lens').getContext('2d')); if (P) { P.drawLens(ln, iw, ih, dt); this._lp = true; } else if (this._lp) { ln.clearRect(0, 0, iw, ih); this._lp = false; } }
+    this.lensfx.draw(this._lctx || (this._lctx = $('lens').getContext('2d')), iw, ih);   // rain / snow / frost on the lens
     if (split) R.setScissorTest(false); else if (this._fo1 !== '0') { this._fo1 = '0'; $('flare2').hidden = true; }
     this.botSound(dt);
     // audio: one engine voice per player
